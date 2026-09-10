@@ -1,0 +1,111 @@
+using System;
+using System.Collections.Generic;
+using Microsoft.AspNetCore.Http;
+using Newtonsoft.Json.Linq;
+using Shared.Models.Online.Settings;
+using Shared.Models.Module;
+using Shared.Models.Module.Interfaces;
+using Shared.Models;
+using Shared.Services;
+using Shared.Models.Events;
+using KMM.Harvester.Core;
+using KMM.Harvester.SearchEngine;
+
+namespace KMM.Harvester
+{
+    public class ModInit : IModuleLoaded
+    {
+        public static double Version => 5.0;
+        public static OnlinesSettings UAkinoTVSettings;
+        public static OnlinesSettings TortugaSettings;
+        public static OnlinesSettings AshdiSettings;
+        public static OnlinesSettings UAflixSettings;
+        public static OnlinesSettings HdvbuaSettings;
+
+        public static OnlinesSettings FrankoSettings;
+        public static OnlinesSettings CisSediciSettings;
+        public static OnlinesSettings MoviesTapeSettings;
+        public static OnlinesSettings DTubeSettings;
+
+        public static OnlinesSettings VidLinkSettings;
+        public static OnlinesSettings OnePlusOneSettings;
+        public static OnlinesSettings TeleportalSettings;
+        public static OnlinesSettings LiveamSettings;
+
+        public void Loaded(InitspaceModel initspace)
+        {
+            EventListener.Accsdb += (ev) => {
+                if (ev.httpContext.Request.Path.Value != null && ev.httpContext.Request.Path.Value.Contains("/lite/kmm_uakino/count")) {
+                    ev.requestInfo.IsAnonymousRequest = true;
+                    return true;
+                }
+                return false;
+            };
+
+            HarvesterConfig.Load();
+            HarvesterDB.Load();
+
+            // Реєструємо всі балансери в системі з увімкненим станом за замовчуванням, 
+            // а динамічне приховування/відображення делегуємо контролеру OnlineApi
+            UAkinoTVSettings = InitBalancer("kmm_uakino", "UAkinoTV", 0);
+            TortugaSettings = InitBalancer("kmm_tortuga", "Tortuga", 1);
+            AshdiSettings = InitBalancer("kmm_ashdi", "ASHDI", 2);
+            UAflixSettings = InitBalancer("kmm_uaflix", "UAflix", 3);
+            HdvbuaSettings = InitBalancer("kmm_hdvbua", "HDVB UA", 4);
+
+            FrankoSettings = InitBalancer("kmm_franko", "Franko.UACDN", 5);
+            CisSediciSettings = InitBalancer("kmm_cissedici", "Cis-Sedici", 6);
+            MoviesTapeSettings = InitBalancer("kmm_moviestape", "MoviesTape", 7);
+            DTubeSettings = InitBalancer("kmm_dtube", "DTube", 8);
+
+            VidLinkSettings = InitBalancer("kmm_vidlink", "VidLink", 9);
+            OnePlusOneSettings = InitBalancer("kmm_1plus1", "1+1 Video", 10);
+            LiveamSettings = InitBalancer("kmm_liveam", "Liveam", 11);
+            TeleportalSettings = InitBalancer("kmm_teleportal", "Teleportal", 12);
+
+            AddSearch("kmm_uakino");
+            AddSearch("kmm_tortuga");
+            AddSearch("kmm_ashdi");
+            AddSearch("kmm_uaflix");
+            AddSearch("kmm_hdvbua");
+            AddSearch("kmm_franko");
+            AddSearch("kmm_cissedici");
+            AddSearch("kmm_moviestape");
+            AddSearch("kmm_dtube");
+            AddSearch("kmm_vidlink");
+            AddSearch("kmm_1plus1");
+            AddSearch("kmm_liveam");
+            AddSearch("kmm_teleportal");
+
+            HarvesterScheduler.StartBackgroundWorker();
+        }
+
+        private void AddSearch(string name) {
+            if (Shared.CoreInit.conf.online.with_search == null) {
+                Shared.CoreInit.conf.online.with_search = new System.Collections.Generic.HashSet<string>();
+            }
+            if (!Shared.CoreInit.conf.online.with_search.Contains(name)) {
+                Shared.CoreInit.conf.online.with_search.Add(name);
+            }
+        }
+
+        private OnlinesSettings InitBalancer(string sysName, string displayName, int index)
+        {
+            var def = new OnlinesSettings(sysName, "{localhost}/lite/" + sysName, streamproxy: true)
+            { displayname = displayName, displayindex = index };
+
+            var defaults = JObject.FromObject(def);
+            defaults["enable"] = true;
+
+            var conf = ModuleInvoke.Init(sysName, defaults);
+            conf["enable"] = true;
+
+            return conf.ToObject<OnlinesSettings>();
+        }
+
+        public void Dispose()
+        {
+            HarvesterScheduler.StopBackgroundWorker();
+        }
+    }
+}

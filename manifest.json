@@ -1,0 +1,17 @@
+{
+  "name": "KMM.Harvester",
+  "description": "Незалежний агрегатор балансерів",
+  "version": "4.0",
+  "enable": true,
+  "dynamic": true,
+  "initspace": "KMM.Harvester.ModInit",
+  "online": "KMM.Harvester.OnlineApi",
+  "tree": [
+    "Controllers",
+    "Core",
+    "Extractors",
+    "SearchEngine",
+    "ModInit.cs",
+    "OnlineApi.cs"
+  ]
+}
