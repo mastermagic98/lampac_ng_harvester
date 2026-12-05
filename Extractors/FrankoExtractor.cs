@@ -66,14 +66,15 @@ namespace KMM.Harvester.Extractors
             if (string.IsNullOrEmpty(imdbId)) return false;
 
             try {
-                string checkUrl = $"https://franko.uacdn.online/show/imdb/{imdbId}";
+                string baseUrl = string.IsNullOrWhiteSpace(domain) ? "https://franko.uacdn.online" : domain.TrimEnd('/');
+                string checkUrl = $"{baseUrl}/show/imdb/{imdbId}";
                 string html = "";
 
                 using (var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8))) {
                     try {
                         using var req = new HttpRequestMessage(HttpMethod.Get, checkUrl);
                         req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
-                        req.Headers.TryAddWithoutValidation("Referer", "https://franko.uacdn.online/");
+                        req.Headers.TryAddWithoutValidation("Referer", baseUrl + "/");
 
                         var res = await _client.SendAsync(req, cts.Token);
                         if (res.IsSuccessStatusCode) html = await res.Content.ReadAsStringAsync();

@@ -500,6 +500,15 @@ namespace KMM.Harvester.Controllers
 
                     .test-input { font-size:12px; padding:6px 8px; border-radius:4px; border:1px solid var(--border); background:var(--surface-2); color:var(--text); width:100%; box-sizing:border-box; }
                     .test-input:focus { outline:none; border-color:var(--accent); }
+                    .domain-summary { font-size:11px; color:var(--accent); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+                    .domains-box { margin:6px 0 10px 26px; padding:10px; border:1px dashed var(--border); border-radius:8px; background:var(--surface-2); display:flex; flex-direction:column; gap:6px; }
+                    .domains-row { display:flex; align-items:center; gap:8px; }
+                    .domains-row .test-input { flex:1; min-width:0; }
+                    .domains-label { width:90px; flex-shrink:0; font-size:11px; color:var(--text-muted); }
+                    .domains-status { width:120px; flex-shrink:0; font-size:11px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+                    .domains-status.ok { color:var(--ok); }
+                    .domains-status.error { color:var(--err); }
+                    .domains-hint { font-size:11px; color:var(--text-faint); margin-top:2px; }
                     select.test-input { padding: 5px 8px; }
 
                     /* Toggle and Checkbox Overrides */
@@ -1083,17 +1092,24 @@ namespace KMM.Harvester.Controllers
                                         </label>
                                     </div>
                                     <div style="display:grid; grid-template-columns:1fr; gap:var(--sp-2);" :style="{ opacity: settingsData[balancer]['enable_balancer'] ? '1' : '0.4', pointerEvents: settingsData[balancer]['enable_balancer'] ? 'auto' : 'none' }">
-                                        <div v-for="(isActive, siteUrl) in sites" :key="siteUrl" v-if="siteUrl !== 'enable_balancer'" style="display:flex; align-items:center; gap:8px;">
-                                            <label class="checkbox-label" style="display:flex; align-items:center; gap:8px; cursor:pointer; flex:1;">
+                                        <div v-for="(isActive, siteUrl) in sites" :key="siteUrl" v-if="siteUrl !== 'enable_balancer'">
+                                          <div style="display:flex; align-items:center; gap:8px;">
+                                            <label class="checkbox-label" style="display:flex; align-items:center; gap:8px; cursor:pointer; flex:1; min-width:0;">
                                                 <input type="checkbox" v-model="settingsData[balancer][siteUrl]">
-                                                {{ siteUrl }}
+                                                <span>{{ siteUrl }}</span>
+                                                <span v-if="domainSummary(siteUrl)" class="domain-summary">{{ domainSummary(siteUrl) }}</span>
                                             </label>
+                                            <button class="status-icon-btn" @click.prevent="toggleDomains(siteUrl)" title="Адреса та дзеркала">
+                                                <i class="fa-solid fa-link" :style="{ color: openDomains[siteUrl] ? 'var(--accent)' : 'var(--text-muted)', fontSize: '15px' }"></i>
+                                            </button>
                                             <button class="status-icon-btn" @click.prevent="checkUrl(balancer, siteUrl)" title="Перевірити доступність">
                                                 <i v-if="urlStatuses[balancer + '_' + siteUrl] === 'pending'" class="fa-solid fa-spinner fa-spin status-pending" style="color:var(--warn); font-size: 16px;"></i>
                                                 <i v-else-if="urlStatuses[balancer + '_' + siteUrl] === 'ok'" class="fa-solid fa-circle-check" style="color:var(--ok); font-size: 16px;"></i>
                                                 <i v-else-if="urlStatuses[balancer + '_' + siteUrl] === 'error'" class="fa-solid fa-circle-xmark" style="color:var(--err); font-size: 16px;"></i>
                                                 <i v-else class="fa-regular fa-square" style="color:var(--text-muted); font-size: 16px;"></i>
                                             </button>
+                                          </div>
+                                          <site-domains v-if="openDomains[siteUrl] && domainsData[siteUrl]" :site="siteUrl" :addr="domainsData[siteUrl]"></site-domains>
                                         </div>
                                     </div>
                                 </div>
@@ -1136,17 +1152,24 @@ namespace KMM.Harvester.Controllers
                                         </label>
                                     </div>
                                     <div style="display:grid; grid-template-columns:1fr; gap:var(--sp-2);" :style="{ opacity: settingsData[balancer]['enable_balancer'] ? '1' : '0.4', pointerEvents: settingsData[balancer]['enable_balancer'] ? 'auto' : 'none' }">
-                                        <div v-for="(isActive, siteUrl) in sites" :key="siteUrl" v-if="siteUrl !== 'enable_balancer'" style="display:flex; align-items:center; gap:8px;">
-                                            <label class="checkbox-label" style="display:flex; align-items:center; gap:8px; cursor:pointer; flex:1;">
+                                        <div v-for="(isActive, siteUrl) in sites" :key="siteUrl" v-if="siteUrl !== 'enable_balancer'">
+                                          <div style="display:flex; align-items:center; gap:8px;">
+                                            <label class="checkbox-label" style="display:flex; align-items:center; gap:8px; cursor:pointer; flex:1; min-width:0;">
                                                 <input type="checkbox" v-model="settingsData[balancer][siteUrl]">
-                                                {{ siteUrl }}
+                                                <span>{{ siteUrl }}</span>
+                                                <span v-if="domainSummary(siteUrl)" class="domain-summary">{{ domainSummary(siteUrl) }}</span>
                                             </label>
+                                            <button class="status-icon-btn" @click.prevent="toggleDomains(siteUrl)" title="Адреса та дзеркала">
+                                                <i class="fa-solid fa-link" :style="{ color: openDomains[siteUrl] ? 'var(--accent)' : 'var(--text-muted)', fontSize: '15px' }"></i>
+                                            </button>
                                             <button class="status-icon-btn" @click.prevent="checkUrl(balancer, siteUrl)" title="Перевірити доступність">
                                                 <i v-if="urlStatuses[balancer + '_' + siteUrl] === 'pending'" class="fa-solid fa-spinner fa-spin status-pending" style="color:var(--warn); font-size: 16px;"></i>
                                                 <i v-else-if="urlStatuses[balancer + '_' + siteUrl] === 'ok'" class="fa-solid fa-circle-check" style="color:var(--ok); font-size: 16px;"></i>
                                                 <i v-else-if="urlStatuses[balancer + '_' + siteUrl] === 'error'" class="fa-solid fa-circle-xmark" style="color:var(--err); font-size: 16px;"></i>
                                                 <i v-else class="fa-regular fa-square" style="color:var(--text-muted); font-size: 16px;"></i>
                                             </button>
+                                          </div>
+                                          <site-domains v-if="openDomains[siteUrl] && domainsData[siteUrl]" :site="siteUrl" :addr="domainsData[siteUrl]"></site-domains>
                                         </div>
                                     </div>
                                 </div>
@@ -1198,17 +1221,24 @@ namespace KMM.Harvester.Controllers
                                         </label>
                                     </div>
                                     <div style="display:grid; grid-template-columns:1fr; gap:var(--sp-2);" :style="{ opacity: settingsData[balancer]['enable_balancer'] ? '1' : '0.4', pointerEvents: settingsData[balancer]['enable_balancer'] ? 'auto' : 'none' }">
-                                        <div v-for="(isActive, siteUrl) in sites" :key="siteUrl" v-if="siteUrl !== 'enable_balancer'" style="display:flex; align-items:center; gap:8px;">
-                                            <label class="checkbox-label" style="display:flex; align-items:center; gap:8px; cursor:pointer; flex:1;">
+                                        <div v-for="(isActive, siteUrl) in sites" :key="siteUrl" v-if="siteUrl !== 'enable_balancer'">
+                                          <div style="display:flex; align-items:center; gap:8px;">
+                                            <label class="checkbox-label" style="display:flex; align-items:center; gap:8px; cursor:pointer; flex:1; min-width:0;">
                                                 <input type="checkbox" v-model="settingsData[balancer][siteUrl]">
-                                                {{ siteUrl }}
+                                                <span>{{ siteUrl }}</span>
+                                                <span v-if="domainSummary(siteUrl)" class="domain-summary">{{ domainSummary(siteUrl) }}</span>
                                             </label>
+                                            <button class="status-icon-btn" @click.prevent="toggleDomains(siteUrl)" title="Адреса та дзеркала">
+                                                <i class="fa-solid fa-link" :style="{ color: openDomains[siteUrl] ? 'var(--accent)' : 'var(--text-muted)', fontSize: '15px' }"></i>
+                                            </button>
                                             <button class="status-icon-btn" @click.prevent="checkUrl(balancer, siteUrl)" title="Перевірити доступність">
                                                 <i v-if="urlStatuses[balancer + '_' + siteUrl] === 'pending'" class="fa-solid fa-spinner fa-spin status-pending" style="color:var(--warn); font-size: 16px;"></i>
                                                 <i v-else-if="urlStatuses[balancer + '_' + siteUrl] === 'ok'" class="fa-solid fa-circle-check" style="color:var(--ok); font-size: 16px;"></i>
                                                 <i v-else-if="urlStatuses[balancer + '_' + siteUrl] === 'error'" class="fa-solid fa-circle-xmark" style="color:var(--err); font-size: 16px;"></i>
                                                 <i v-else class="fa-regular fa-square" style="color:var(--text-muted); font-size: 16px;"></i>
                                             </button>
+                                          </div>
+                                          <site-domains v-if="openDomains[siteUrl] && domainsData[siteUrl]" :site="siteUrl" :addr="domainsData[siteUrl]"></site-domains>
                                         </div>
                                     </div>
                                 </div>
@@ -1344,6 +1374,64 @@ namespace KMM.Harvester.Controllers
 
                 </div>
                 <script>
+                    Vue.component('site-domains', {
+                        props: ['site', 'addr'],
+                        data() { return { newMirror: '', statuses: {} }; },
+                        methods: {
+                            addMirror() {
+                                let v = (this.newMirror || '').trim();
+                                if (!v) return;
+                                if (!this.addr.mirrors) this.$set(this.addr, 'mirrors', []);
+                                this.addr.mirrors.push(v);
+                                this.newMirror = '';
+                            },
+                            removeMirror(i) { this.addr.mirrors.splice(i, 1); },
+                            makeMain(i) {
+                                let m = this.addr.mirrors[i];
+                                this.addr.mirrors.splice(i, 1, this.addr.main);
+                                this.addr.main = m;
+                            },
+                            resetMain() { this.addr.main = 'https://' + this.site.replace(/^https?:\/\//i, '').replace(/\/+$/, ''); },
+                            async check(url) {
+                                if (!url) return;
+                                this.$set(this.statuses, url, { state: 'pending' });
+                                let fd = new FormData(); fd.append('url', url);
+                                try {
+                                    let res = await fetch('/harvester/api/domains/check', { method: 'POST', body: fd });
+                                    let d = await res.json();
+                                    let text = d.success ? ((d.status ? 'HTTP ' + d.status + ', ' : '') + d.ms + ' мс') : (d.error || 'не відповідає');
+                                    this.$set(this.statuses, url, { state: d.success ? 'ok' : 'error', text: text });
+                                } catch (e) {
+                                    this.$set(this.statuses, url, { state: 'error', text: 'помилка запиту' });
+                                }
+                            },
+                            st(url) { return this.statuses[url] || {}; }
+                        },
+                        template: `
+                            <div class="domains-box">
+                                <div class="domains-row">
+                                    <span class="domains-label">Основна</span>
+                                    <input type="text" v-model="addr.main" class="test-input" placeholder="https://домен">
+                                    <button class="status-icon-btn" @click.prevent="check(addr.main)" title="Перевірити, чи відповідає"><i class="fa-solid fa-signal"></i></button>
+                                    <button class="status-icon-btn" @click.prevent="resetMain" title="Повернути типову адресу"><i class="fa-solid fa-rotate-left"></i></button>
+                                    <span class="domains-status" :class="st(addr.main).state">{{ st(addr.main).state === 'pending' ? '…' : (st(addr.main).text || '') }}</span>
+                                </div>
+                                <div class="domains-row" v-for="(m, i) in addr.mirrors" :key="i">
+                                    <span class="domains-label">Дзеркало {{ i + 1 }}</span>
+                                    <input type="text" v-model="addr.mirrors[i]" class="test-input" placeholder="https://дзеркало">
+                                    <button class="status-icon-btn" @click.prevent="check(m)" title="Перевірити, чи відповідає"><i class="fa-solid fa-signal"></i></button>
+                                    <button class="status-icon-btn" @click.prevent="makeMain(i)" title="Зробити основною"><i class="fa-solid fa-arrow-up"></i></button>
+                                    <button class="status-icon-btn" @click.prevent="removeMirror(i)" title="Видалити дзеркало"><i class="fa-solid fa-xmark" style="color:var(--err)"></i></button>
+                                    <span class="domains-status" :class="st(m).state">{{ st(m).state === 'pending' ? '…' : (st(m).text || '') }}</span>
+                                </div>
+                                <div class="domains-row">
+                                    <span class="domains-label"></span>
+                                    <input type="text" v-model="newMirror" class="test-input" placeholder="Нове дзеркало, напр. uaserials.pro" @keyup.enter="addMirror">
+                                    <button class="btn btn-blue btn-sm" @click.prevent="addMirror" style="white-space:nowrap;"><i class="fa-solid fa-plus"></i> Дзеркало</button>
+                                </div>
+                                <div class="domains-hint">Пошук іде на основну адресу; якщо вона не відповідає, по черзі пробуються дзеркала. Зміни застосовуються після «Зберегти налаштування».</div>
+                            </div>`
+                    });
                     new Vue({
                         el: '#app',
                         data: {
@@ -1385,6 +1473,8 @@ namespace KMM.Harvester.Controllers
                             targetBalancer: 'Tortuga',
                             targetUpdateBalancer: 'Tortuga',
                             urlStatuses: {},
+                            domainsData: {},
+                            openDomains: {},
                             balancerList: ['Tortuga', 'ASHDI', 'Hdvbua', 'UAflix', 'Franko', 'CisSedici', 'MoviesTape', 'Teleportal', '1plus1', 'VidLink', 'Liveam', 'DTube']
                         },
                         computed: {
@@ -1692,6 +1782,26 @@ namespace KMM.Harvester.Controllers
                                 let json = await res.json();
                                 if(!json["UAkinoTV"]) json["UAkinoTV"] = { "enable_balancer": false, "hide_others": false };
                                 this.settingsData = json;
+                                this.loadDomains();
+                            },
+                            async loadDomains() {
+                                try {
+                                    let res = await fetch('/harvester/api/domains');
+                                    let json = await res.json();
+                                    for (let k in json) { if (!json[k].mirrors) json[k].mirrors = []; }
+                                    this.domainsData = json;
+                                } catch (e) { this.domainsData = {}; }
+                            },
+                            toggleDomains(site) { this.$set(this.openDomains, site, !this.openDomains[site]); },
+                            domainSummary(site) {
+                                let a = this.domainsData[site];
+                                if (!a) return '';
+                                let host = (a.main || '').replace(/^https?:\/\//i, '');
+                                let parts = [];
+                                if (host && host.toLowerCase() !== site.toLowerCase()) parts.push('→ ' + host);
+                                let m = (a.mirrors || []).filter(x => x && x.trim()).length;
+                                if (m) parts.push('+' + m + ' дзерк.');
+                                return parts.join(' ');
                             },
                             async saveSettings() {
                                 let payload = {
@@ -1705,6 +1815,15 @@ namespace KMM.Harvester.Controllers
                                     }
                                 }
                                 await fetch('/harvester/api/settings/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                                let domains = {};
+                                for (let k in this.domainsData) {
+                                    let a = this.domainsData[k];
+                                    domains[k] = { main: (a.main || '').trim(), mirrors: (a.mirrors || []).map(x => (x || '').trim()).filter(x => x) };
+                                }
+                                let dres = await fetch('/harvester/api/domains/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(domains) });
+                                let djson = await dres.json();
+                                if (!djson.success) { alert('Налаштування збережено, але адреси не збережено:\n' + (djson.errors || []).join('\n')); return; }
+                                await this.loadDomains();
                                 alert('Збережено!');
                             },
                             async loadTestTitles() { let res = await fetch('/harvester/api/tests'); this.testTitles = await res.json(); },
@@ -1961,6 +2080,32 @@ namespace KMM.Harvester.Controllers
             HarvesterConfig.Load();
             EnsureDefaultBalancers(HarvesterConfig.Sites);
             return Json(HarvesterConfig.Sites);
+        }
+
+        [HttpGet("api/domains")]
+        public ActionResult GetDomains() {
+            if (!IsAuthorized()) return Unauthorized();
+            HarvesterConfig.Load();
+            EnsureDefaultBalancers(HarvesterConfig.Sites);
+            var keys = HarvesterConfig.Sites.Where(b => b.Key != "UAkinoTV").SelectMany(b => b.Value.Keys);
+            return Json(HarvesterDomains.GetAll(keys));
+        }
+
+        [HttpPost("api/domains/save")]
+        public ActionResult SaveDomains([FromBody] Dictionary<string, SiteAddress> payload) {
+            if (!IsAuthorized()) return Unauthorized();
+            if (payload == null) return BadRequest();
+            var errors = HarvesterDomains.Save(payload);
+            return Json(new { success = errors.Count == 0, errors });
+        }
+
+        [HttpPost("api/domains/check")]
+        public async Task<ActionResult> CheckDomain([FromForm] string url) {
+            if (!IsAuthorized()) return Unauthorized();
+            string normalized = HarvesterDomains.Normalize(url);
+            if (normalized == null) return Json(new { success = false, error = "Некоректна адреса" });
+            var probe = await HarvesterDomains.ProbeAsync(normalized);
+            return Json(new { success = probe.ok, status = probe.status, ms = probe.ms, error = probe.error, url = normalized });
         }
 
         [HttpPost("api/settings/save")]
