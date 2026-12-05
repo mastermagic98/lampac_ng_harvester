@@ -318,7 +318,7 @@ namespace KMM.Harvester.Controllers
                     attempts.TryAdd(passwd, 0);
                     if (attempts.Count > 10) { HttpContext.Response.StatusCode = 404; return false; }
                 }
-            } catch { return true; }
+            } catch { return false; }
             return false;
         }
 
@@ -1791,7 +1791,7 @@ namespace KMM.Harvester.Controllers
         [HttpGet("api/db")]
         public ActionResult GetDbData() {
             if (!IsAuthorized()) return Unauthorized();
-            HarvesterDB.Load();
+            // База вже в пам'яті. Повторний Load() тут конкурував із фоновими записами і міг обнулити її.
             var sites = HarvesterConfig.Sites;
             EnsureDefaultBalancers(sites);
             return Json(HarvesterDB.Cache.Values.OrderByDescending(x => x.UpdatedAt).ToList());
@@ -1834,8 +1834,20 @@ namespace KMM.Harvester.Controllers
                 foreach (var item in entries) {
                     try {
                         bool isTv = item.Type == "TV";
+                        var existingBalancers = item.Balancers.Where(b => b.Value != "NOT_FOUND").ToDictionary(k => k.Key, v => v.Value);
                         item.Balancers.Clear();
                         bool found = await KMM.Harvester.SearchEngine.BruteForcer.SearchAsync(item.TitleUa, item.OriginalTitle, item.Year, item.TmdbId, isTv, item.ImdbId);
+
+                        // Якщо джерело зараз недоступне, не втрачаємо вже знайдене раніше.
+                        var finalItem = HarvesterDB.GetEntry(item.TmdbId, isTv);
+                        if (finalItem != null) {
+                            foreach (var eb in existingBalancers) {
+                                if (!finalItem.Balancers.ContainsKey(eb.Key) || finalItem.Balancers[eb.Key] == "NOT_FOUND") {
+                                    finalItem.Balancers[eb.Key] = eb.Value;
+                                }
+                            }
+                            HarvesterDB.SaveToFile();
+                        }
                         if (found) updated++;
                         await Task.Delay(3000);
                     } catch { }
