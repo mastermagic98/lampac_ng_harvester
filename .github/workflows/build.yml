@@ -1,0 +1,55 @@
+name: Build module
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      ng_ref:
+        description: "Lampac-Next-Generation branch, tag or commit"
+        required: false
+        default: "main"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build against NG Shared
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout module
+        uses: actions/checkout@v4
+        with:
+          path: lampac_ng_harvester
+
+      - name: Checkout Lampac-Next-Generation
+        uses: actions/checkout@v4
+        with:
+          repository: mastermagic98/Lampac-Next-Generation
+          ref: ${{ inputs.ng_ref || 'main' }}
+          path: Lampac-Next-Generation
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Check manifest tree matches csproj
+        working-directory: lampac_ng_harvester
+        run: |
+          expected='["Controllers","Core","Extractors","SearchEngine","ModInit.cs","OnlineApi.cs"]'
+          actual=$(jq -c '.tree' manifest.json)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error file=manifest.json::manifest.json tree changed ($actual). Update the Compile items in KMM.Harvester.csproj and this check."
+            exit 1
+          fi
+
+      - name: Build
+        working-directory: lampac_ng_harvester
+        run: dotnet build KMM.Harvester.csproj --configuration Release --verbosity minimal
