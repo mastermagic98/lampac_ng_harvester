@@ -128,10 +128,10 @@ namespace KMM.Harvester.SearchEngine
                         var lastBackup = HarvesterDB.GetLastBackupDate();
                         if (lastBackup == null || (DateTime.Now - lastBackup.Value).TotalDays >= 7) {
                             AppLogger.Log("[Scheduler] 🔄 Розпочато щотижневе резервне копіювання...");
-                            HarvesterDB.BackupDatabases();
-                            
-                            AppLogger.Clear();
-                            AppLogger.Log("[Scheduler] 🧹 Логи успішно очищено за розкладом.");
+                            if (HarvesterDB.BackupDatabases()) {
+                                AppLogger.Clear();
+                                AppLogger.Log("[Scheduler] 🧹 Логи успішно очищено за розкладом.");
+                            }
                         }
                     } catch { }
 
