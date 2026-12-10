@@ -160,19 +160,62 @@ namespace KMM.Harvester.Core
             AllowAutoRedirect = true
         }) { Timeout = TimeSpan.FromSeconds(15) };
 
-        static async Task<string> GetWithClearanceAsync(string url, string ua, string cookie)
+        /// <summary>
+        /// Запит із готовою кукою. Заголовки максимально як у Chrome/Edge з цим User-Agent
+        /// (HTTP/2, sec-ch-ua, sec-fetch-*), бо Cloudflare звіряє їх із кукою.
+        /// </summary>
+        static async Task<(string html, int status, string error)> GetWithClearanceAsync(string url, string ua, string cookie)
         {
             try
             {
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                using var req = new HttpRequestMessage(HttpMethod.Get, url)
+                {
+                    Version = HttpVersion.Version20,
+                    VersionPolicy = HttpVersionPolicy.RequestVersionOrLower
+                };
+
+                var m = Regex.Match(ua, @"(?:Chrome|Edg)/(\d+)");
+                if (m.Success)
+                {
+                    string ver = m.Groups[1].Value;
+                    string brand = ua.Contains("Edg/") ? "Microsoft Edge" : "Google Chrome";
+                    req.Headers.TryAddWithoutValidation("sec-ch-ua", $"\"Chromium\";v=\"{ver}\", \"{brand}\";v=\"{ver}\", \"Not_A Brand\";v=\"24\"");
+                    req.Headers.TryAddWithoutValidation("sec-ch-ua-mobile", ua.Contains("Mobile") ? "?1" : "?0");
+                    string platform = ua.Contains("Windows") ? "Windows" : ua.Contains("Android") ? "Android" : ua.Contains("Mac OS") ? "macOS" : "Linux";
+                    req.Headers.TryAddWithoutValidation("sec-ch-ua-platform", $"\"{platform}\"");
+                }
+                req.Headers.TryAddWithoutValidation("upgrade-insecure-requests", "1");
                 req.Headers.TryAddWithoutValidation("User-Agent", ua);
-                req.Headers.TryAddWithoutValidation("Cookie", cookie);
-                req.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+                req.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7");
+                req.Headers.TryAddWithoutValidation("sec-fetch-site", "none");
+                req.Headers.TryAddWithoutValidation("sec-fetch-mode", "navigate");
+                req.Headers.TryAddWithoutValidation("sec-fetch-user", "?1");
+                req.Headers.TryAddWithoutValidation("sec-fetch-dest", "document");
                 req.Headers.TryAddWithoutValidation("Accept-Language", "uk,en;q=0.9");
+                req.Headers.TryAddWithoutValidation("Cookie", cookie);
+
                 using var res = await http.SendAsync(req);
-                return await res.Content.ReadAsStringAsync();
+                return (await res.Content.ReadAsStringAsync(), (int)res.StatusCode, null);
             }
-            catch { return ""; }
+            catch (Exception ex) { return ("", 0, ex.Message); }
+        }
+
+        /// <summary>
+        /// Приводить вписане вручну значення до заголовка Cookie. Приймає саме значення,
+        /// "cf_clearance=..." або весь рядок Cookie з DevTools.
+        /// </summary>
+        static string NormalizeManualCookie(string raw)
+        {
+            string v = Regex.Replace(raw ?? "", @"[\r\n\t]", "").Trim().Trim('"', '\'');
+            if (v.Contains("="))
+                return v; // уже "cf_clearance=..." або кілька кук через ";"
+            return "cf_clearance=" + v;
+        }
+
+        static string ManualClearanceValue(string cookieHeader)
+        {
+            var m = Regex.Match(cookieHeader ?? "", @"(?:^|;\s*)cf_clearance=([^;]+)");
+            return m.Success ? m.Groups[1].Value.Trim() : null;
         }
 
         static async Task<string> SolveAsync(Settings conf, string url, string host, string logPrefix)
@@ -229,7 +272,7 @@ namespace KMM.Harvester.Core
 
             if (solved.TryGetValue(host, out var sv))
             {
-                string html = await GetWithClearanceAsync(url, sv.ua, sv.cookie);
+                var (html, _, _) = await GetWithClearanceAsync(url, sv.ua, sv.cookie);
                 if (!IsProtectionPage(html)) return html;
                 solved.TryRemove(host, out _);
                 lastHtml = html;
@@ -237,9 +280,21 @@ namespace KMM.Harvester.Core
 
             if (conf.manual.TryGetValue(host, out var man) && !string.IsNullOrWhiteSpace(man?.cf_clearance) && !string.IsNullOrWhiteSpace(man.user_agent))
             {
-                string html = await GetWithClearanceAsync(url, man.user_agent.Trim(), "cf_clearance=" + man.cf_clearance.Trim());
-                if (!IsProtectionPage(html)) return html;
-                AppLogger.Log($"{logPrefix} ⚠️ Ручна кука cf_clearance для {host} не підходить (застаріла, інша IP-адреса або інший User-Agent)");
+                string cookie = NormalizeManualCookie(man.cf_clearance);
+                string clearance = ManualClearanceValue(cookie);
+                if (clearance == null)
+                    AppLogger.Log($"{logPrefix} ⚠️ У {SettingsPath} для {host} немає куки cf_clearance");
+                else if (!Regex.IsMatch(clearance, @"-\d{10}-\d+\.\d+\.\d+\.\d+-"))
+                    AppLogger.Log($"{logPrefix} ⚠️ Значення cf_clearance для {host} не схоже на справжнє (немає фрагмента -<час>-1.2.1.1-). Можливо, скопійовано іншу куку або значення обрізане");
+
+                var (html, status, error) = await GetWithClearanceAsync(url, man.user_agent.Trim(), cookie);
+                if (!IsProtectionPage(html)) {
+                    AppLogger.Log($"{logPrefix} ✅ Ручна кука cf_clearance працює для {host}");
+                    return html;
+                }
+                AppLogger.Log($"{logPrefix} ⚠️ Ручна кука для {host} не пройшла через HTTP " +
+                    (error != null ? $"(помилка: {error})" : $"(HTTP {status}, {html.Length} байт, title: '{GetPageTitle(html)}')") +
+                    ". Пробую ту саму куку в браузері");
                 lastHtml = html;
             }
 
@@ -253,13 +308,18 @@ namespace KMM.Harvester.Core
             if (!conf.headed_chrome)
                 return lastHtml;
 
-            if (chromeFailed.TryGetValue(host, out var failedAt) && (DateTime.Now - failedAt).TotalMinutes < 30)
+            Clearance manualForChrome = null;
+            if (man != null && !string.IsNullOrWhiteSpace(man.cf_clearance) && !string.IsNullOrWhiteSpace(man.user_agent))
+                manualForChrome = man;
+
+            // З ручною кукою пробуємо навіть після невдалої спроби Chrome: кука може бути новою.
+            if (manualForChrome == null && chromeFailed.TryGetValue(host, out var failedAt) && (DateTime.Now - failedAt).TotalMinutes < 30)
                 return lastHtml ?? "";
 
-            return await GetHtmlWithChromeAsync(url, host, timeoutSeconds, logPrefix);
+            return await GetHtmlWithChromeAsync(url, host, timeoutSeconds, logPrefix, manualForChrome);
         }
 
-        static async Task<string> GetHtmlWithChromeAsync(string url, string host, int timeoutSeconds, string logPrefix)
+        static async Task<string> GetHtmlWithChromeAsync(string url, string host, int timeoutSeconds, string logPrefix, Clearance manual = null)
         {
             if (!await slots.WaitAsync(TimeSpan.FromSeconds(60)))
             {
@@ -273,8 +333,31 @@ namespace KMM.Harvester.Core
             IPage page = null;
             try
             {
-                var context = await GetContextAsync(host);
+                string manualUa = manual?.user_agent?.Trim();
+                var context = await GetContextAsync(host, manualUa);
                 if (context == null) return null;
+
+                if (manual != null)
+                {
+                    // Та сама кука, що й у вашому браузері; домен ".host", щоб діяла і для www.
+                    var cookies = new List<Microsoft.Playwright.Cookie>();
+                    foreach (var part in NormalizeManualCookie(manual.cf_clearance).Split(';'))
+                    {
+                        int eq = part.IndexOf('=');
+                        if (eq <= 0) continue;
+                        cookies.Add(new Microsoft.Playwright.Cookie
+                        {
+                            Name = part.Substring(0, eq).Trim(),
+                            Value = part.Substring(eq + 1).Trim(),
+                            Domain = "." + host,
+                            Path = "/",
+                            Secure = true,
+                            HttpOnly = true,
+                            SameSite = SameSiteAttribute.None
+                        });
+                    }
+                    if (cookies.Count > 0) await context.AddCookiesAsync(cookies);
+                }
 
                 page = await context.NewPageAsync();
 
@@ -383,10 +466,21 @@ namespace KMM.Harvester.Core
             catch { }
         }
 
-        static async Task<IBrowserContext> GetContextAsync(string host)
+        // User-Agent, з яким створено контекст сайту (null — рідний UA браузера).
+        static readonly ConcurrentDictionary<string, string> contextUa = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        static async Task<IBrowserContext> GetContextAsync(string host, string userAgent = null)
         {
             if (contexts.TryGetValue(host, out var existing))
-                return existing;
+            {
+                contextUa.TryGetValue(host, out var existingUa);
+                if (existingUa == userAgent)
+                    return existing;
+
+                // Змінився User-Agent ручної куки — контекст треба створити заново.
+                contexts.TryRemove(host, out _);
+                try { await existing.CloseAsync(); } catch { }
+            }
 
             var activeBrowser = await GetBrowserAsync();
             if (activeBrowser == null) return null;
@@ -398,8 +492,10 @@ namespace KMM.Harvester.Core
                     return existing;
 
                 // User-Agent не підміняємо: Cloudflare звіряє його з тим, що бачить JavaScript.
+                // Виняток — ручна кука: вона прив'язана до UA браузера, з якого її взято.
                 var options = new BrowserNewContextOptions
                 {
+                    UserAgent = string.IsNullOrEmpty(userAgent) ? null : userAgent,
                     Locale = "uk-UA",
                     ViewportSize = new ViewportSize { Width = 1280, Height = 720 },
                     ExtraHTTPHeaders = new Dictionary<string, string> { { "accept-language", "uk,en;q=0.9" } }
@@ -413,6 +509,7 @@ namespace KMM.Harvester.Core
                 var context = await activeBrowser.NewContextAsync(options);
 
                 contexts[host] = context;
+                contextUa[host] = userAgent;
                 return context;
             }
             finally
@@ -618,6 +715,7 @@ namespace KMM.Harvester.Core
         static async Task CloseBrowserCoreAsync()
         {
             contexts.Clear();
+            contextUa.Clear();
 
             var currentBrowser = browser;
             browser = null;
