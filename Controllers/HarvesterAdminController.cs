@@ -192,16 +192,13 @@ namespace KMM.Harvester.Controllers
             var ashdiSites = new Dictionary<string, bool>();
             if (sites.ContainsKey("ASHDI")) {
                 bool uaserialsFmActive = sites["ASHDI"].ContainsKey("uaserials.fm") ? sites["ASHDI"]["uaserials.fm"] : true;
-                bool ukrflixActive = sites["ASHDI"].ContainsKey("ukrflix.com") ? sites["ASHDI"]["ukrflix.com"] : false;
                 bool kinotronActive = sites["ASHDI"].ContainsKey("kinotron.tv") ? sites["ASHDI"]["kinotron.tv"] : false;
                 bool svitkinoAshdiActive = sites["ASHDI"].ContainsKey("svitkino.online") ? sites["ASHDI"]["svitkino.online"] : false;
                 ashdiSites.Add("uaserials.fm", uaserialsFmActive);
-                ashdiSites.Add("ukrflix.com", ukrflixActive);
                 ashdiSites.Add("kinotron.tv", kinotronActive);
                 ashdiSites.Add("svitkino.online", svitkinoAshdiActive);
             } else {
                 ashdiSites.Add("uaserials.fm", true);
-                ashdiSites.Add("ukrflix.com", false);
                 ashdiSites.Add("kinotron.tv", false);
                 ashdiSites.Add("svitkino.online", false);
             }

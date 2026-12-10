@@ -243,7 +243,7 @@ namespace KMM.Harvester.Extractors {
                 AppLogger.Log($"[ASHDI] ⚠️ Пряме посилання застаріло. Перехід до класичного пошуку...");
             }
 
-            if (isImdbSearch && !baseDomain.Contains("ukrflix") && !baseDomain.Contains("uatut") && !baseDomain.Contains("uaserials")) {
+            if (isImdbSearch && !baseDomain.Contains("uatut") && !baseDomain.Contains("uaserials")) {
                 return false;
             }
 
@@ -460,7 +460,7 @@ namespace KMM.Harvester.Extractors {
 
                         if (isTv) {
                             if (url.Contains("/film/") || url.Contains("/films/") || url.Contains("/multfilm/")) {
-                                if (!baseDomain.Contains("ukrflix") && !baseDomain.Contains("uaserials")) continue;
+                                if (!baseDomain.Contains("uaserials")) continue;
                             }
                         } else {
                             if (url.Contains("/serie/") || url.Contains("/series/") || url.Contains("/serials/") || url.Contains("/serial/") || url.Contains("/serialy/") || url.Contains("/cartoon/series/")) continue;
@@ -543,20 +543,6 @@ namespace KMM.Harvester.Extractors {
                         string safeHtml = Regex.Replace(pageMainContent, @"<div[^>]*id=['""]trailer(?:_place|-place)['""][^>]*>.*?<\/div>", "", RegexOptions.Singleline | RegexOptions.IgnoreCase);
 
                         var iframeMatches = Regex.Matches(safeHtml, @"(?:<iframe|<video|<div)[^>]+(?:src|data-src|data-iframe)=['""]([^'""]*(?:ashdi)[^'""]*)['""]", RegexOptions.IgnoreCase);
-
-                        if (iframeMatches.Count == 0 && baseDomain.Contains("ukrflix")) {
-                            var embedMatch = Regex.Match(pageHtml, @"""embedUrl""\s*:\s*""([^""]+ashdi\.vip[^""]+)""");
-                            if (embedMatch.Success) {
-                                string iframeUrl = embedMatch.Groups[1].Value.Replace("\\/", "/");
-                                HarvesterDB.AddIframeUrl(tmdbId, "ASHDI", iframeUrl, isTv);
-
-                                if (await ExtractFromIframeAsync(iframeUrl, tmdbId, title, year, isTv)) {
-                                    found = true;
-                                    AppLogger.Log($"[ASHDI] ✅ Знайдено плеєр на {baseDomain}");
-                                    break;
-                                }
-                            }
-                        }
 
                         if (baseDomain.Contains("svitkino")) {
                             var b64Matches = Regex.Matches(pageHtml, @"data-b64=""([^""]+)""");

@@ -126,7 +126,6 @@ namespace KMM.Harvester.Core
                 {
                     Directory.CreateDirectory("database/Harvester");
                     var template = new Settings();
-                    template.manual["ukrflix.com"] = new Clearance { cf_clearance = "", user_agent = "" };
                     File.WriteAllText(SettingsPath, JsonConvert.SerializeObject(template, Formatting.Indented));
                 }
 
