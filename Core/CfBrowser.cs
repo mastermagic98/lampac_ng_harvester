@@ -312,8 +312,9 @@ namespace KMM.Harvester.Core
             if (man != null && !string.IsNullOrWhiteSpace(man.cf_clearance) && !string.IsNullOrWhiteSpace(man.user_agent))
                 manualForChrome = man;
 
-            // З ручною кукою пробуємо навіть після невдалої спроби Chrome: кука може бути новою.
-            if (manualForChrome == null && chromeFailed.TryGetValue(host, out var failedAt) && (DateTime.Now - failedAt).TotalMinutes < 30)
+            // Після невдалої спроби Chrome не запускаємо його для цього сайту 30 хв: на слабкому сервері
+            // одна спроба може тривати хвилини і забирати всю пам'ять.
+            if (chromeFailed.TryGetValue(host, out var failedAt) && (DateTime.Now - failedAt).TotalMinutes < 30)
                 return lastHtml ?? "";
 
             return await GetHtmlWithChromeAsync(url, host, timeoutSeconds, logPrefix, manualForChrome);
@@ -331,6 +332,8 @@ namespace KMM.Harvester.Core
             CancelIdleShutdown();
 
             IPage page = null;
+            // Ліміт часу на всю спробу, разом із запуском сторінки й переходом.
+            var sw = Stopwatch.StartNew();
             try
             {
                 string manualUa = manual?.user_agent?.Trim();
@@ -363,11 +366,11 @@ namespace KMM.Harvester.Core
 
                 try
                 {
-                    await page.GotoAsync(url, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 30000 });
+                    float gotoTimeout = (float)Math.Max(5000, Math.Min(30000, timeoutSeconds * 1000 - sw.Elapsed.TotalMilliseconds));
+                    await page.GotoAsync(url, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = gotoTimeout });
                 }
                 catch (TimeoutException) { }
 
-                var sw = Stopwatch.StartNew();
                 string html = "";
                 bool challengeSeen = false;
                 int lastClick = -10;
@@ -413,6 +416,7 @@ namespace KMM.Harvester.Core
             }
             catch (Exception ex)
             {
+                chromeFailed[host] = DateTime.Now;
                 AppLogger.Log($"{logPrefix} ⚠️ Браузер: {ex.Message}");
                 // Зламаний контекст прибираємо, наступний запит створить новий.
                 if (contexts.TryRemove(host, out var broken)) { try { await broken.CloseAsync(); } catch { } }
