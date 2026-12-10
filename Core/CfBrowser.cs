@@ -9,7 +9,12 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Net;
+using System.Net.Http;
+using System.Text;
 using Microsoft.Playwright;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Shared;
 
 namespace KMM.Harvester.Core
@@ -90,11 +95,172 @@ namespace KMM.Harvester.Core
         /// Повертає null, якщо headed-браузер недоступний (немає Xvfb/Chrome) — тоді варто
         /// скористатися звичайним Playwright із NG.
         /// </summary>
+        #region Налаштування: database/Harvester/cloudflare.json
+        public class Clearance
+        {
+            public string cf_clearance { get; set; }
+            public string user_agent { get; set; }
+        }
+
+        public class Settings
+        {
+            // FlareSolverr або Byparr (той самий API), напр. "http://flaresolverr:8191/v1". Порожньо — вимкнено.
+            public string solver { get; set; } = "";
+            // Скільки секунд чекати на розв'язувач.
+            public int solver_timeout { get; set; } = 60;
+            // Чи пробувати headed Chrome у Xvfb, якщо інші способи не спрацювали.
+            public bool headed_chrome { get; set; } = true;
+            // Кука cf_clearance і User-Agent, скопійовані зі свого браузера (з тієї ж IP-адреси, що й Lampac).
+            public Dictionary<string, Clearance> manual { get; set; } = new Dictionary<string, Clearance>();
+        }
+
+        const string SettingsPath = "database/Harvester/cloudflare.json";
+        static Settings settings = new Settings();
+        static DateTime settingsTime = DateTime.MinValue;
+
+        public static Settings GetSettings()
+        {
+            try
+            {
+                if (!File.Exists(SettingsPath))
+                {
+                    Directory.CreateDirectory("database/Harvester");
+                    var template = new Settings();
+                    template.manual["ukrflix.com"] = new Clearance { cf_clearance = "", user_agent = "" };
+                    File.WriteAllText(SettingsPath, JsonConvert.SerializeObject(template, Formatting.Indented));
+                }
+
+                var mtime = File.GetLastWriteTimeUtc(SettingsPath);
+                if (mtime != settingsTime)
+                {
+                    settings = JsonConvert.DeserializeObject<Settings>(File.ReadAllText(SettingsPath)) ?? new Settings();
+                    settings.manual ??= new Dictionary<string, Clearance>(StringComparer.OrdinalIgnoreCase);
+                    settings.manual = new Dictionary<string, Clearance>(settings.manual, StringComparer.OrdinalIgnoreCase);
+                    settingsTime = mtime;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"[CF] ⚠️ Помилка в {SettingsPath}: {ex.Message}");
+            }
+            return settings;
+        }
+        #endregion
+
+        // Отримані від розв'язувача куки + User-Agent: ними ходимо звичайним HTTP, поки Cloudflare їх приймає.
+        static readonly ConcurrentDictionary<string, (string ua, string cookie)> solved = new ConcurrentDictionary<string, (string ua, string cookie)>(StringComparer.OrdinalIgnoreCase);
+
+        // Сайти, де headed Chrome нещодавно не пройшов перевірку: не витрачаємо на них знову по 45 с.
+        static readonly ConcurrentDictionary<string, DateTime> chromeFailed = new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+        static readonly HttpClient http = new HttpClient(new HttpClientHandler
+        {
+            UseCookies = false,
+            AutomaticDecompression = DecompressionMethods.All,
+            AllowAutoRedirect = true
+        }) { Timeout = TimeSpan.FromSeconds(15) };
+
+        static async Task<string> GetWithClearanceAsync(string url, string ua, string cookie)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.TryAddWithoutValidation("User-Agent", ua);
+                req.Headers.TryAddWithoutValidation("Cookie", cookie);
+                req.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+                req.Headers.TryAddWithoutValidation("Accept-Language", "uk,en;q=0.9");
+                using var res = await http.SendAsync(req);
+                return await res.Content.ReadAsStringAsync();
+            }
+            catch { return ""; }
+        }
+
+        static async Task<string> SolveAsync(Settings conf, string url, string host, string logPrefix)
+        {
+            try
+            {
+                int timeout = Math.Clamp(conf.solver_timeout, 10, 180);
+                var body = JsonConvert.SerializeObject(new { cmd = "request.get", url, maxTimeout = timeout * 1000 });
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeout + 15));
+                using var res = await http.PostAsync(conf.solver, new StringContent(body, Encoding.UTF8, "application/json"), cts.Token);
+                var json = JObject.Parse(await res.Content.ReadAsStringAsync());
+
+                if (json.Value<string>("status") != "ok")
+                {
+                    AppLogger.Log($"{logPrefix} ⛔ Розв'язувач не пройшов захист {host}: {json.Value<string>("message")}");
+                    return "";
+                }
+
+                var solution = json["solution"];
+                string html = solution?.Value<string>("response") ?? "";
+                string ua = solution?.Value<string>("userAgent");
+                var cookies = solution?["cookies"] as JArray;
+
+                if (!string.IsNullOrEmpty(ua) && cookies != null && cookies.Count > 0)
+                {
+                    string cookie = string.Join("; ", cookies.Select(c => $"{c.Value<string>("name")}={c.Value<string>("value")}"));
+                    solved[host] = (ua, cookie);
+                }
+
+                AppLogger.Log($"{logPrefix} ✅ Розв'язувач пройшов захист {host} ({html.Length} байт)");
+                return html;
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"{logPrefix} ⚠️ Розв'язувач недоступний ({conf.solver}): {ex.Message}");
+                return "";
+            }
+        }
+
+        /// <summary>
+        /// Завантажує сторінку із захищеного Cloudflare сайту. Порядок:
+        /// 1) куки від розв'язувача або вписані вручну (звичайний HTTP, швидко);
+        /// 2) FlareSolverr/Byparr, якщо вказано в cloudflare.json;
+        /// 3) headed Chrome у Xvfb.
+        /// Повертає null, якщо жоден спосіб недоступний — тоді варто взяти headless Playwright із NG.
+        /// </summary>
         public static async Task<string> GetHtmlAsync(string url, int timeoutSeconds = 45, string logPrefix = "[CF]")
         {
             string host = HostOf(url);
             if (host == null) return null;
 
+            var conf = GetSettings();
+            string lastHtml = null;
+
+            if (solved.TryGetValue(host, out var sv))
+            {
+                string html = await GetWithClearanceAsync(url, sv.ua, sv.cookie);
+                if (!IsProtectionPage(html)) return html;
+                solved.TryRemove(host, out _);
+                lastHtml = html;
+            }
+
+            if (conf.manual.TryGetValue(host, out var man) && !string.IsNullOrWhiteSpace(man?.cf_clearance) && !string.IsNullOrWhiteSpace(man.user_agent))
+            {
+                string html = await GetWithClearanceAsync(url, man.user_agent.Trim(), "cf_clearance=" + man.cf_clearance.Trim());
+                if (!IsProtectionPage(html)) return html;
+                AppLogger.Log($"{logPrefix} ⚠️ Ручна кука cf_clearance для {host} не підходить (застаріла, інша IP-адреса або інший User-Agent)");
+                lastHtml = html;
+            }
+
+            if (!string.IsNullOrWhiteSpace(conf.solver))
+            {
+                string html = await SolveAsync(conf, url, host, logPrefix);
+                if (!IsProtectionPage(html)) return html;
+                lastHtml = html;
+            }
+
+            if (!conf.headed_chrome)
+                return lastHtml;
+
+            if (chromeFailed.TryGetValue(host, out var failedAt) && (DateTime.Now - failedAt).TotalMinutes < 30)
+                return lastHtml ?? "";
+
+            return await GetHtmlWithChromeAsync(url, host, timeoutSeconds, logPrefix);
+        }
+
+        static async Task<string> GetHtmlWithChromeAsync(string url, string host, int timeoutSeconds, string logPrefix)
+        {
             if (!await slots.WaitAsync(TimeSpan.FromSeconds(60)))
             {
                 AppLogger.Log($"{logPrefix} ⏳ Браузер зайнятий, пропускаю {url}");
@@ -111,7 +277,6 @@ namespace KMM.Harvester.Core
                 if (context == null) return null;
 
                 page = await context.NewPageAsync();
-                await page.AddInitScriptAsync("Object.defineProperty(navigator, 'webdriver', {get: () => undefined});");
 
                 try
                 {
@@ -158,7 +323,9 @@ namespace KMM.Harvester.Core
                     await Task.Delay(700);
                 }
 
-                AppLogger.Log($"{logPrefix} ⛔ Захист не пройдено за {timeoutSeconds} с: {url} (title: '{GetPageTitle(html)}')");
+                chromeFailed[host] = DateTime.Now;
+                AppLogger.Log($"{logPrefix} ⛔ Захист не пройдено за {timeoutSeconds} с: {url} (title: '{GetPageTitle(html)}'). " +
+                    $"Наступні 30 хв Chrome для {host} не запускатиму. Вкажіть FlareSolverr/Byparr або cf_clearance у {SettingsPath}");
                 return html;
             }
             catch (Exception ex)
