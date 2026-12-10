@@ -284,8 +284,8 @@ namespace KMM.Harvester.Core
                 string clearance = ManualClearanceValue(cookie);
                 if (clearance == null)
                     AppLogger.Log($"{logPrefix} ⚠️ У {SettingsPath} для {host} немає куки cf_clearance");
-                else if (!Regex.IsMatch(clearance, @"-\d{10}-\d+\.\d+\.\d+\.\d+-"))
-                    AppLogger.Log($"{logPrefix} ⚠️ Значення cf_clearance для {host} не схоже на справжнє (немає фрагмента -<час>-1.2.1.1-). Можливо, скопійовано іншу куку або значення обрізане");
+                else if (clearance.Length < 40 || clearance.Contains(' '))
+                    AppLogger.Log($"{logPrefix} ⚠️ Значення cf_clearance для {host} закоротке або містить пробіли ({clearance.Length} символів). Можливо, воно обрізане");
 
                 var (html, status, error) = await GetWithClearanceAsync(url, man.user_agent.Trim(), cookie);
                 if (!IsProtectionPage(html)) {
