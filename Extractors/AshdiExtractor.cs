@@ -47,6 +47,74 @@ namespace KMM.Harvester.Extractors {
             return clean;
         }
 
+        // Сторінка-заглушка захисту (Cloudflare / DDoS-Guard), а не справжній вміст.
+        // Перевіряємо лише специфічні ознаки челенджу: звичайні сторінки за Cloudflare
+        // теж містять слова "Cloudflare"/"challenge-platform" (аналітика, jsd-скрипт),
+        // і раніше через це справжня сторінка вважалась захистом.
+        private static readonly string[] ProtectionMarkers = {
+            "<title>Just a moment",
+            "cf-browser-verification",
+            "cf_chl_opt",
+            "id=\"challenge-form\"",
+            "Checking your browser",
+            "Attention Required! | Cloudflare",
+            "<title>DDoS-Guard",
+            "ddos-guard/js-challenge"
+        };
+
+        private static bool IsProtectionPage(string html) {
+            if (string.IsNullOrEmpty(html) || html == "Cloudflare") return true;
+            foreach (var marker in ProtectionMarkers) {
+                if (html.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
+        }
+
+        private static string GetPageTitle(string html) {
+            var m = Regex.Match(html ?? "", @"<title[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Trim() : "";
+        }
+
+        private static bool IsNothingFoundPage(string html) {
+            if (string.IsNullOrEmpty(html)) return false;
+            return html.IndexOf("не дав жодних результатів", StringComparison.OrdinalIgnoreCase) >= 0
+                || html.IndexOf("не дал никаких результатов", StringComparison.OrdinalIgnoreCase) >= 0
+                || html.IndexOf("нічого не знайдено", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // Зберігає сторінку пошуку, на якій не знайшлося посилань, щоб її можна було переглянути.
+        private static string SaveDebugHtml(string baseDomain, string html) {
+            try {
+                string dir = "database/Harvester/debug";
+                if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
+                string host = Regex.Replace(new Uri(baseDomain).Host, @"[^\w\.-]", "_");
+                string path = System.IO.Path.Combine(dir, $"ashdi_search_{host}.html");
+                System.IO.File.WriteAllText(path, html ?? "", Encoding.UTF8);
+                return path;
+            } catch { return null; }
+        }
+
+        // Посилання на сторінку фільму/серіалу DLE: /{розділ}/{id}-{slug}.html або /{id}-{slug}.html,
+        // відносне чи абсолютне. Розділ довільний (filmy, serialy, anime, doramy, multfilm...).
+        private static readonly Regex ContentLinkRegex = new Regex(
+            @"href=[""']((?:https?:)?(?://[^""'/\s]+)?/(?:[\w-]+/)*\d+-[^""'/?#\s]+\.html)[""']",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly string[] NonContentSections = { "/novyny/", "/news/", "/tag/", "/xfsearch/", "/user/", "/page/", "/statti/", "/blog/" };
+
+        private static bool IsContentLink(string link, string baseDomain) {
+            string lower = link.ToLowerInvariant();
+            foreach (var s in NonContentSections) if (lower.Contains(s)) return false;
+            if (lower.StartsWith("http") || lower.StartsWith("//")) {
+                try {
+                    var host = new Uri(lower.StartsWith("//") ? "https:" + lower : lower).Host.Replace("www.", "");
+                    var baseHost = new Uri(baseDomain).Host.Replace("www.", "");
+                    if (!host.Equals(baseHost, StringComparison.OrdinalIgnoreCase)) return false;
+                } catch { return false; }
+            }
+            return true;
+        }
+
         private async Task<string> GetHtmlWithPlaywrightAsync(string url) {
             string html = "";
             var dictHeaders = new Dictionary<string, string> {
@@ -77,7 +145,7 @@ namespace KMM.Harvester.Extractors {
                             await Task.Delay(500);
                             html = await page.ContentAsync();
 
-                            if (!html.Contains("Just a moment") && !html.Contains("cf-browser-verification") && !html.Contains("DDoS-Guard") && !html.Contains("Cloudflare")) {
+                            if (!IsProtectionPage(html)) {
                                 await Task.Delay(1000);
                                 html = await page.ContentAsync();
                                 break;
@@ -105,7 +173,12 @@ namespace KMM.Harvester.Extractors {
                                 } catch {}
                             }
                         }
-                    } catch {}
+                        if (IsProtectionPage(html)) {
+                            AppLogger.Log($"[ASHDI] ⛔ Захист не пройдено за 20 с: {url} (title: '{GetPageTitle(html)}')");
+                        }
+                    } catch (Exception ex) {
+                        AppLogger.Log($"[ASHDI] ⚠️ Playwright: {ex.Message}");
+                    }
                 }
             }
             return html;
@@ -131,7 +204,7 @@ namespace KMM.Harvester.Extractors {
                     } catch { iframeContent = "Cloudflare"; }
                 }
 
-                if (string.IsNullOrEmpty(iframeContent) || iframeContent.Contains("Cloudflare") || iframeContent.Contains("Just a moment") || iframeContent.Contains("DDoS")) {
+                if (IsProtectionPage(iframeContent)) {
                     AppLogger.Log($"[ASHDI] 🛡️ Захист на Iframe. Запуск смарт-обходу...");
                     iframeContent = await GetHtmlWithPlaywrightAsync(iframeUrl);
                 }
@@ -257,7 +330,7 @@ namespace KMM.Harvester.Extractors {
                     } catch { html = "Cloudflare"; }
                 }
 
-                if (string.IsNullOrEmpty(html) || html.Contains("Cloudflare") || html.Contains("Just a moment") || html.Contains("DDoS")) {
+                if (IsProtectionPage(html)) {
                     AppLogger.Log($"[ASHDI] 🛡️ Захист на {baseDomain}. Запуск Playwright...");
                     string pwUrl = baseDomain.Contains("svitkino")
                         ? $"{baseDomain}/search?go={searchStr.Replace(" ", "+")}"
@@ -270,9 +343,21 @@ namespace KMM.Harvester.Extractors {
                     return false;
                 }
 
-                AppLogger.Log($"[ASHDI] 🌐 Завантажено {html.Length} байт з {baseDomain}");
+                if (IsProtectionPage(html)) {
+                    string dbg = SaveDebugHtml(baseDomain, html);
+                    AppLogger.Log($"[ASHDI] ⛔ {baseDomain} віддав сторінку захисту замість результатів пошуку ({html.Length} байт, title: '{GetPageTitle(html)}'){(dbg != null ? $". Збережено: {dbg}" : "")}");
+                    return false;
+                }
 
+                AppLogger.Log($"[ASHDI] 🌐 Завантажено {html.Length} байт з {baseDomain} (title: '{GetPageTitle(html)}')");
+
+                bool nothingFound = IsNothingFoundPage(html);
+
+                // Результати пошуку DLE лежать у #dle-content: відкидаємо шапку й меню, щоб не ловити чужі посилання.
                 string searchMainContent = html;
+                int dleIdx = html.IndexOf("id=\"dle-content\"", StringComparison.OrdinalIgnoreCase);
+                if (dleIdx < 0) dleIdx = html.IndexOf("id='dle-content'", StringComparison.OrdinalIgnoreCase);
+                if (dleIdx > 0) searchMainContent = html.Substring(dleIdx);
 
                 var allMatches = new List<Tuple<string, string, string>>();
                 var seenLinks = new HashSet<string>();
@@ -298,11 +383,11 @@ namespace KMM.Harvester.Extractors {
                     if (shortItems.Count > 0) {
                         foreach (Match item in shortItems) {
                             string block = item.Groups[1].Value;
-                            var linkMatch = Regex.Match(block, @"href=""(https?:\/\/[^""]+\/(?:(?:films|series|serials|film|multfilm|serie)\/)?\d+-[^""]+\.html|\/(?:(?:films|series|serials|film|multfilm|serie)\/)?\d+-[^""]+\.html)""");
+                            var linkMatch = ContentLinkRegex.Match(block);
                             if (!linkMatch.Success) continue;
                             
                             string link = linkMatch.Groups[1].Value;
-                            if (seenLinks.Contains(link)) continue;
+                            if (!IsContentLink(link, baseDomain) || seenLinks.Contains(link)) continue;
                             seenLinks.Add(link);
 
                             string rawTitle = "";
@@ -329,11 +414,14 @@ namespace KMM.Harvester.Extractors {
 
                             allMatches.Add(new Tuple<string, string, string>(link, rawTitle, rawOrig));
                         }
-                    } else {
-                        var anchorMatches = Regex.Matches(searchMainContent, @"href=""(https?:\/\/[^""]+\/(?:(?:films|series|serials|film|multfilm|serie)\/)?\d+-[^""]+\.html|\/(?:(?:films|series|serials|film|multfilm|serie)\/)?\d+-[^""]+\.html)""");
+                    }
+
+                    // Картки не розпізнано (змінилась верстка) — беремо всі посилання на сторінки фільмів.
+                    if (allMatches.Count == 0 && !nothingFound) {
+                        var anchorMatches = ContentLinkRegex.Matches(searchMainContent);
                         foreach (Match am in anchorMatches) {
                             string link = am.Groups[1].Value;
-                            if (link.Contains("tag/") || link.Contains("xfsearch/") || seenLinks.Contains(link)) continue;
+                            if (!IsContentLink(link, baseDomain) || seenLinks.Contains(link)) continue;
                             seenLinks.Add(link);
 
                             int startIdx = Math.Max(0, am.Index - 250);
@@ -352,7 +440,18 @@ namespace KMM.Harvester.Extractors {
                             }
 
                             if (string.IsNullOrEmpty(rawTitle)) {
-                                var tMatch = Regex.Match(block, @"title=""([^""]+)""");
+                                // Текст самого посилання (напр. "Венздей 8.1 Венздей 2022 · США").
+                                int aEnd = searchMainContent.IndexOf("</a>", am.Index, StringComparison.OrdinalIgnoreCase);
+                                int tagEnd = searchMainContent.IndexOf('>', am.Index);
+                                if (aEnd > 0 && tagEnd > 0 && tagEnd < aEnd && aEnd - tagEnd < 3000) {
+                                    string inner = Regex.Replace(searchMainContent.Substring(tagEnd + 1, aEnd - tagEnd - 1), "<.*?>", " ", RegexOptions.Singleline);
+                                    inner = Regex.Replace(System.Net.WebUtility.HtmlDecode(inner), @"\s+", " ").Trim();
+                                    if (!string.IsNullOrEmpty(inner)) rawTitle = inner;
+                                }
+                            }
+
+                            if (string.IsNullOrEmpty(rawTitle)) {
+                                var tMatch = Regex.Match(block, @"(?:title|alt)=""([^""]+)""");
                                 if (tMatch.Success) rawTitle = tMatch.Groups[1].Value.Trim();
                             }
 
@@ -363,10 +462,22 @@ namespace KMM.Harvester.Extractors {
 
                 AppLogger.Log($"[ASHDI] 🔗 Знайдено посилань: {allMatches.Count}");
 
+                if (allMatches.Count == 0) {
+                    if (nothingFound) {
+                        AppLogger.Log($"[ASHDI] 🔍 {baseDomain}: сайт відповів, що за запитом '{searchStr}' нічого не знайдено");
+                    } else {
+                        string dbg = SaveDebugHtml(baseDomain, html);
+                        if (dbg != null) AppLogger.Log($"[ASHDI] 💾 Сторінку пошуку збережено для аналізу: {dbg}");
+                    }
+                }
+
+                // Пошук за IMDb не фільтрує за назвою: обмежуємо кількість сторінок, щоб не обходити весь сайдбар.
+                if (isImdbSearch && allMatches.Count > 6) allMatches = allMatches.Take(6).ToList();
+
                 foreach (var m in allMatches) {
                     try {
                         string urlRaw = m.Item1;
-                        string url = urlRaw.StartsWith("http") ? urlRaw : baseDomain + urlRaw;
+                        string url = urlRaw.StartsWith("http") ? urlRaw : urlRaw.StartsWith("//") ? "https:" + urlRaw : baseDomain + urlRaw;
 
                         if (isTv) {
                             if (url.Contains("/film/") || url.Contains("/films/") || url.Contains("/multfilm/")) {
@@ -416,7 +527,7 @@ namespace KMM.Harvester.Extractors {
                             catch { pageHtml = "Cloudflare"; }
                         }
 
-                        if (string.IsNullOrEmpty(pageHtml) || pageHtml.Contains("Cloudflare") || pageHtml.Contains("Just a moment") || pageHtml.Contains("DDoS")) {
+                        if (IsProtectionPage(pageHtml)) {
                             pageHtml = await GetHtmlWithPlaywrightAsync(url);
                         }
 
