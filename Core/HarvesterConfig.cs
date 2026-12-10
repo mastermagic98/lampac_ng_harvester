@@ -17,8 +17,7 @@ namespace KMM.Harvester.Core
                 var defaultSites = new Dictionary<string, Dictionary<string, bool>> {
                     { "Hdvbua", new Dictionary<string, bool> { {"uaserials.fm", true}, {"uaserials.my", true}, {"eneyida.tv", true} } },
                     { "Tortuga", new Dictionary<string, bool> { {"kinovezha.tv", true}, {"uaserials.com", true}, {"svitkino.online", true} } },
-                    // uaserials.fm додано першим перед ukrflix.com для швидшого пошуку
-                    { "ASHDI", new Dictionary<string, bool> { {"uaserials.fm", true}, {"ukrflix.com", true}, {"kinotron.tv", true}, {"svitkino.online", false} } },
+                    { "ASHDI", new Dictionary<string, bool> { {"uaserials.fm", true}, {"kinotron.tv", true}, {"svitkino.online", false} } },
                     { "UAflix", new Dictionary<string, bool> { {"uafix.net", true} } },
                     { "Uafilm", new Dictionary<string, bool> { {"uafilm.me", true} } },
                     { "Franko", new Dictionary<string, bool> { {"franko.uacdn.online", true} } },
@@ -47,8 +46,10 @@ namespace KMM.Harvester.Core
                                 loaded["Tortuga"].Remove("tortuga.tw");
                                 if (!loaded["Tortuga"].ContainsKey("uaserials.com")) loaded["Tortuga"]["uaserials.com"] = true;
                             }
-                            if (loaded.ContainsKey("ASHDI") && loaded["ASHDI"].ContainsKey("https://ukrflix.com/")) {
+                            // ukrflix.com прибрано: Cloudflare managed challenge, з сервера не проходиться.
+                            if (loaded.ContainsKey("ASHDI")) {
                                 loaded["ASHDI"].Remove("https://ukrflix.com/");
+                                loaded["ASHDI"].Remove("ukrflix.com");
                             }
 
                             if (loaded.ContainsKey("Teleportal") && loaded["Teleportal"].ContainsKey("https://teleportal.ua/")) {
