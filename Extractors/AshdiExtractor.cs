@@ -47,33 +47,9 @@ namespace KMM.Harvester.Extractors {
             return clean;
         }
 
-        // Сторінка-заглушка захисту (Cloudflare / DDoS-Guard), а не справжній вміст.
-        // Перевіряємо лише специфічні ознаки челенджу: звичайні сторінки за Cloudflare
-        // теж містять слова "Cloudflare"/"challenge-platform" (аналітика, jsd-скрипт),
-        // і раніше через це справжня сторінка вважалась захистом.
-        private static readonly string[] ProtectionMarkers = {
-            "<title>Just a moment",
-            "cf-browser-verification",
-            "cf_chl_opt",
-            "id=\"challenge-form\"",
-            "Checking your browser",
-            "Attention Required! | Cloudflare",
-            "<title>DDoS-Guard",
-            "ddos-guard/js-challenge"
-        };
+        private static bool IsProtectionPage(string html) => CfBrowser.IsProtectionPage(html);
 
-        private static bool IsProtectionPage(string html) {
-            if (string.IsNullOrEmpty(html) || html == "Cloudflare") return true;
-            foreach (var marker in ProtectionMarkers) {
-                if (html.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            }
-            return false;
-        }
-
-        private static string GetPageTitle(string html) {
-            var m = Regex.Match(html ?? "", @"<title[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-            return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Trim() : "";
-        }
+        private static string GetPageTitle(string html) => CfBrowser.GetPageTitle(html);
 
         private static bool IsNothingFoundPage(string html) {
             if (string.IsNullOrEmpty(html)) return false;
@@ -116,14 +92,15 @@ namespace KMM.Harvester.Extractors {
         }
 
         private async Task<string> GetHtmlWithPlaywrightAsync(string url) {
+            // Спершу headed Chrome у Xvfb: він проходить Cloudflare Turnstile і пам'ятає cf_clearance.
+            string cfHtml = await CfBrowser.GetHtmlAsync(url, 45, "[ASHDI]");
+            if (cfHtml != null) return cfHtml;
+
+            // Запасний шлях: headless Playwright із NG.
+            // User-Agent і sec-ch-ua не підміняємо: розбіжність із реальним браузером Cloudflare бачить одразу.
             string html = "";
             var dictHeaders = new Dictionary<string, string> {
-                { "sec-ch-ua", "\"Microsoft Edge\";v=\"149\", \"Chromium\";v=\"149\", \"Not)A;Brand\";v=\"24\"" },
-                { "sec-ch-ua-mobile", "?0" },
-                { "sec-ch-ua-platform", "\"Windows\"" },
-                { "upgrade-insecure-requests", "1" },
-                { "accept-language", "uk,en;q=0.9,en-GB;q=0.8,en-US;q=0.7" },
-                { "User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36 Edg/149.0.0.0" }
+                { "accept-language", "uk,en;q=0.9,en-GB;q=0.8,en-US;q=0.7" }
             };
 
             using (var browser = new PlaywrightBrowser((string)null)) {
@@ -284,7 +261,9 @@ namespace KMM.Harvester.Extractors {
                 string html = "";
                 string searchUrl = "";
 
-                using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8))) {
+                // Сайт уже показував перевірку Cloudflare: HttpClient її не пройде, одразу йдемо браузером.
+                if (CfBrowser.IsKnownProtected(baseDomain)) html = "Cloudflare";
+                else using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8))) {
                     try {
                         if (baseDomain.Contains("svitkino")) {
                             searchUrl = $"{baseDomain}/search?go={searchStr.Replace(" ", "+")}";
@@ -522,7 +501,9 @@ namespace KMM.Harvester.Extractors {
                         AppLogger.Log($"[ASHDI] 📥 Перевірка сторінки: {url}");
                         string pageHtml = "";
 
-                        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8))) {
+                        // Сайт уже показував перевірку Cloudflare: HttpClient її не пройде, одразу йдемо браузером.
+                        if (CfBrowser.IsKnownProtected(url)) pageHtml = "Cloudflare";
+                        else using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8))) {
                             try { pageHtml = await _client.GetStringAsync(url, cts.Token); }
                             catch { pageHtml = "Cloudflare"; }
                         }
