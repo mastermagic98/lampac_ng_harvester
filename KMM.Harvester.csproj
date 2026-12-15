@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Build check only. At runtime Lampac NextGen compiles this module itself with Roslyn
+    from the files listed in manifest.json "tree". This project mirrors that compilation:
+    same sources, no implicit usings, no nullable context, a reference to NG Shared.
+
+    Default NG checkout: ../Lampac-Next-Generation. Override:
+      dotnet build -p:LampacNgRoot=/path/to/Lampac-Next-Generation
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>library</OutputType>
+    <RootNamespace>KMM.Harvester</RootNamespace>
+    <AssemblyName>KMM.Harvester</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultContentItems>false</EnableDefaultContentItems>
+    <LampacNgRoot Condition="'$(LampacNgRoot)' == ''">$(MSBuildThisFileDirectory)..\Lampac-Next-Generation</LampacNgRoot>
+  </PropertyGroup>
+
+  <!-- Keep in sync with manifest.json "tree". -->
+  <ItemGroup>
+    <Compile Include="Controllers\**\*.cs;Core\**\*.cs;Extractors\**\*.cs;SearchEngine\**\*.cs;ModInit.cs;OnlineApi.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(LampacNgRoot)\Shared\Shared.csproj" />
+  </ItemGroup>
+
+</Project>
