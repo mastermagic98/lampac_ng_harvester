@@ -319,7 +319,6 @@ namespace KMM.Harvester.Controllers
                 if (HarvesterConfig.Sites.TryGetValue(curProvider, out var siteConfig) && siteConfig.TryGetValue("enable_balancer", out bool isEnabled) && !isEnabled) return Content("", "text/html; charset=utf-8");
 
                 if (isUakinoAggregator) {
-                    bool forceUpdate = Request.Query["update"] == "true";
                     var entryAg = HarvesterDB.GetEntry(id, isTv);
                     var uakinoCfg = HarvesterConfig.Sites.ContainsKey("UAkinoTV") ? HarvesterConfig.Sites["UAkinoTV"] : new Dictionary<string, bool>();
 
@@ -344,24 +343,48 @@ namespace KMM.Harvester.Controllers
 
                     if (availableBalancers.Count == 0) return Content("", "text/html; charset=utf-8");
 
-                    string cycleKey = $"{id}_{isTv}"; int curIdx = 0;
-                    bool isRootRequest = (s == -1 && e == -1 && string.IsNullOrEmpty(t) && !play && !rjson && string.IsNullOrEmpty(href));
+                    // Стабільний порядок, щоб номер джерела і "наступне" не стрибали між запитами.
+                    availableBalancers = availableBalancers.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+                    string cycleKey = $"{id}_{isTv}";
+                    string prov = Request.Query["prov"].ToString();
+                    bool isRootRequest = s == -1 && e == -1 && string.IsNullOrEmpty(t) && string.IsNullOrEmpty(href);
+                    int startIdx = 0;
+                    string wanted = !string.IsNullOrEmpty(prov) ? prov : (_uakinoState.TryGetValue(cycleKey, out string lastProv) ? lastProv : null);
+                    if (!string.IsNullOrEmpty(wanted)) { int wi = availableBalancers.FindIndex(x => x.Equals(wanted, StringComparison.OrdinalIgnoreCase)); if (wi >= 0) startIdx = wi; }
 
-                    if (_uakinoState.TryGetValue(cycleKey, out string cachedState) && !string.IsNullOrEmpty(cachedState)) {
-                        var parts = cachedState.Split('|');
-                        if (parts.Length == 2) {
-                            var seq = parts[0].Split(',').ToList();
-                            if (seq.OrderBy(x => x).SequenceEqual(availableBalancers.OrderBy(x => x))) {
-                                availableBalancers = seq; int.TryParse(parts[1], out curIdx);
-                                if (isRootRequest || forceUpdate) curIdx = (curIdx + 1) % availableBalancers.Count;
-                            } else availableBalancers = availableBalancers.OrderBy(_ => Guid.NewGuid()).ToList();
-                        }
-                    } else availableBalancers = availableBalancers.OrderBy(_ => Guid.NewGuid()).ToList();
-                    
-                    _uakinoState[cycleKey] = $"{string.Join(",", availableBalancers)}|{curIdx}";
-                    curProvider = availableBalancers[curIdx];
+                    // Сезони/серії/озвучки несуть prov у посиланні: віддаємо саме той балансер, без перебору.
+                    // Корінь і "Змінити джерело": якщо обраний балансер нічого не віддав, пробуємо наступні.
+                    bool pinned = !isRootRequest && !string.IsNullOrEmpty(prov);
+                    int attempts = pinned ? 1 : availableBalancers.Count;
+                    for (int k = 0; k < attempts; k++) {
+                        int ci = (startIdx + k) % availableBalancers.Count;
+                        string candidate = availableBalancers[ci];
+                        string provQuery = "&prov=" + Uri.EscapeDataString(candidate);
+                        var res = await RenderBalancer(candidate, source, id, isTv, serial, searchTitle, original_title, year, imdb_id, s, e, t, rjson, host, provQuery);
+                        if (!(res is ContentResult cr) || string.IsNullOrWhiteSpace(cr.Content)) continue;
+                        if (!rjson && !cr.Content.Contains("videos__item")) continue;
+                        if (!pinned) _uakinoState[cycleKey] = candidate;
+                        if (rjson || availableBalancers.Count < 2) return res;
+
+                        // Кнопка перемикання йде як videos__button (фільтр "Переклад"), а не videos__item:
+                        // плагін Lampac сприймає videos__item з method=link як сезон і сам переходить за ним.
+                        string next = availableBalancers[(ci + 1) % availableBalancers.Count];
+                        string switchUrl = host + $"/lite/kmm_{source}?id={id}&title={Uri.EscapeDataString(searchTitle ?? "")}&original_title={Uri.EscapeDataString(original_title ?? "")}&year={year}&serial={serial}&imdb_id={imdb_id}&update=true&prov={Uri.EscapeDataString(next)}&rnd={DateTime.Now.Ticks}";
+                        string switchTitle = $"🔄 Джерело {ci + 1}/{availableBalancers.Count}: {candidate} → {next}";
+                        string switchJson = JsonAttributeEncode(new JObject { ["title"] = switchTitle, ["method"] = "link", ["url"] = switchUrl }.ToString(Newtonsoft.Json.Formatting.None));
+                        string switchHtml = $"<div class=\"videos__button selector\" data-json='{switchJson}'>{HtmlEncode(switchTitle)}</div>";
+                        return Content(switchHtml + cr.Content, "text/html; charset=utf-8");
+                    }
+                    return Content("", "text/html; charset=utf-8");
                 }
 
+                return await RenderBalancer(curProvider, source, id, isTv, serial, searchTitle, original_title, year, imdb_id, s, e, t, rjson, host, "");
+            } catch (Exception) { return Content("", "text/html; charset=utf-8"); }
+        }
+
+        private async Task<ActionResult> RenderBalancer(string curProvider, string source, long id, bool isTv, int serial, string searchTitle, string original_title, int year, string imdb_id, int s, int e, string t, bool rjson, string host, string provQuery)
+        {
+            try {
                 var entry = HarvesterDB.GetEntry(id, isTv);
                 bool needsSearch = false; string targetSearchBalancer = curProvider; string forcedCategory = KMM.Harvester.SearchEngine.BruteForcer.GetBalancerCategory(curProvider);
 
@@ -404,17 +427,12 @@ namespace KMM.Harvester.Controllers
                     }
                 }
 
-                if (isSerialArray) return await ProcessNativeSerial(rawData, id, searchTitle, s, e, t, curProvider, source, entry, rjson, host, isUakinoAggregator, original_title, year, imdb_id);
+                if (isSerialArray) return await ProcessNativeSerial(rawData, id, searchTitle, s, e, t, curProvider, source, entry, rjson, host, provQuery);
 
                 StringBuilder htmlResponseBuilder = new StringBuilder(); htmlResponseBuilder.Append("<div class=\"videos__line\">");
                 string baseReferer = GetReferer(curProvider); string pIconUrl = GetProviderIconUrl(curProvider);
                 string itemClass = isTv ? "videos__season" : "videos__movie";
 
-                if (isUakinoAggregator) {
-                    string updateUrl = host + $"/lite/kmm_{source}?id={id}&title={Uri.EscapeDataString(searchTitle ?? "")}&original_title={Uri.EscapeDataString(original_title ?? "")}&year={year}&serial={serial}&imdb_id={imdb_id}&update=true&rnd={DateTime.Now.Ticks}";
-                    string updateJson = JsonAttributeEncode(new JObject { ["title"] = $"🔄 Оновити джерело ({curProvider})", ["method"] = "link", ["url"] = updateUrl }.ToString(Newtonsoft.Json.Formatting.None));
-                    htmlResponseBuilder.Append($"<div class=\"videos__item {itemClass} selector\" data-json='{updateJson}'><div class=\"videos__item-title\">🔄 Оновити джерело ({curProvider})</div></div>");
-                }
 
                 if (IsValidJson(rawData)) {
                     JArray rawParsed = JToken.Parse(rawData) is JObject obj ? new JArray(obj) : (JArray)JToken.Parse(rawData);
@@ -461,7 +479,7 @@ namespace KMM.Harvester.Controllers
             } catch (Exception) { return Content("", "text/html; charset=utf-8"); }
         }
 
-        private async Task<ActionResult> ProcessNativeSerial(string data, long id, string title, int s, int e, string activeVoice, string providerName, string sourceKey, MediaItem entry, bool rjson, string host, bool isUakinoAggregator, string original_title, int year, string imdb_id)
+        private async Task<ActionResult> ProcessNativeSerial(string data, long id, string title, int s, int e, string activeVoice, string providerName, string sourceKey, MediaItem entry, bool rjson, string host, string provQuery)
         {
             try {
                 if (!IsValidJson(data)) return Content("", "text/html; charset=utf-8");
@@ -520,23 +538,14 @@ namespace KMM.Harvester.Controllers
                 var selectedVoice = voices[activeVoice]; bool hasMultipleVoices = voiceList.Count > 1 || voiceList[0].Name != "За замовчуванням";
 
                 VoiceTpl vtpl = new VoiceTpl();
-                if (hasMultipleVoices) foreach (var v in voiceList) vtpl.Append(v.Name, activeVoice == v.Name, host + "/lite/kmm_" + sourceKey + "?id=" + id + "&title=" + Uri.EscapeDataString(title) + "&serial=1&t=" + Uri.EscapeDataString(v.Name));
+                if (hasMultipleVoices) foreach (var v in voiceList) vtpl.Append(v.Name, activeVoice == v.Name, host + "/lite/kmm_" + sourceKey + "?id=" + id + "&title=" + Uri.EscapeDataString(title) + "&serial=1&t=" + Uri.EscapeDataString(v.Name) + provQuery);
 
                 if (s == -1) {
                     var tpl = hasMultipleVoices ? new SeasonTpl(vtpl) : new SeasonTpl();
                     for (int i = 0; i < selectedVoice.Sns.Count; i++) {
                         var m = Regex.Match(selectedVoice.Sns[i].Name, "(?:(\\d+)\\s*(?:сезон|season))", RegexOptions.IgnoreCase);
                         int parsedSeasonNum = (m.Success && int.TryParse(m.Groups[1].Value, out int sn)) ? sn : (i + 1);
-                        tpl.Append(selectedVoice.Sns[i].Name, host + "/lite/kmm_" + sourceKey + "?id=" + id + "&title=" + Uri.EscapeDataString(title) + "&serial=1&s=" + i + (hasMultipleVoices ? "&t=" + Uri.EscapeDataString(activeVoice) : ""), parsedSeasonNum);
-                    }
-                    if (isUakinoAggregator) {
-                        string updateUrl = host + $"/lite/kmm_{sourceKey}?id={id}&title={Uri.EscapeDataString(title ?? "")}&original_title={Uri.EscapeDataString(original_title ?? "")}&year={year}&serial=1&imdb_id={imdb_id}&update=true&rnd={DateTime.Now.Ticks}";
-                        if (rjson) {
-                            var jsonArr = JArray.Parse(tpl.ToJson()); jsonArr.Insert(0, new JObject { ["title"] = $"🔄 Оновити джерело ({providerName})", ["method"] = "link", ["url"] = updateUrl }); return Content(jsonArr.ToString(Newtonsoft.Json.Formatting.None), "application/json; charset=utf-8");
-                        } else {
-                            string updateJson = JsonAttributeEncode(new JObject { ["title"] = $"🔄 Оновити джерело ({providerName})", ["method"] = "link", ["url"] = updateUrl }.ToString(Newtonsoft.Json.Formatting.None));
-                            return Content($"<div class=\"videos__line\"><div class=\"videos__item videos__season selector\" data-json='{updateJson}'><div class=\"videos__item-title\">🔄 Оновити джерело ({providerName})</div></div></div>" + tpl.ToHtml(), "text/html; charset=utf-8");
-                        }
+                        tpl.Append(selectedVoice.Sns[i].Name, host + "/lite/kmm_" + sourceKey + "?id=" + id + "&title=" + Uri.EscapeDataString(title) + "&serial=1&s=" + i + (hasMultipleVoices ? "&t=" + Uri.EscapeDataString(activeVoice) : "") + provQuery, parsedSeasonNum);
                     }
                     return Content(rjson ? tpl.ToJson() : tpl.ToHtml(), "text/html; charset=utf-8");
                 }
