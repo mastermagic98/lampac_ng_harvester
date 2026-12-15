@@ -56,7 +56,7 @@ namespace KMM.Harvester.Extractors
             {
                 // 1. Шукаємо фільм/серіал на сайті
                 string searchUrl = $"{domain.TrimEnd('/')}/index.php?do=search&subaction=search&search_start=0&full_search=0&result_from=1&story={Uri.EscapeDataString(searchStr)}";
-                string searchHtml = await FetchHtmlAsync(searchUrl);
+                string searchHtml = await FetchHtmlAsync(searchUrl, domain.TrimEnd('/') + "/");
 
                 if (string.IsNullOrEmpty(searchHtml)) return false;
 

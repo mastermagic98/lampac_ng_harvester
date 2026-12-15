@@ -24,7 +24,8 @@ namespace KMM.Harvester.Extractors
 
             try
             {
-                string searchUrl = $"https://1plus1.video/search/?query={Uri.EscapeDataString(query)}";
+                string baseUrl = string.IsNullOrWhiteSpace(domain) ? "https://1plus1.video" : domain.TrimEnd('/');
+                string searchUrl = $"{baseUrl}/search/?query={Uri.EscapeDataString(query)}";
                 AppLogger.Log($"[1plus1] Запит: {searchUrl}");
 
                 string searchHtml = await _client.GetStringAsync(searchUrl);
@@ -36,7 +37,7 @@ namespace KMM.Harvester.Extractors
                 foreach (Match m in posterMatches)
                 {
                     string href = m.Groups[1].Value;
-                    if (href.StartsWith("/")) href = "https://1plus1.video" + href;
+                    if (href.StartsWith("/")) href = baseUrl + href;
 
                     var titleMatch = Regex.Match(m.Groups[2].Value, @"<div class=""poster-title[^""]*"">\s*(.*?)\s*</div>", RegexOptions.IgnoreCase);
                     if (!titleMatch.Success) continue;
@@ -98,7 +99,7 @@ namespace KMM.Harvester.Extractors
                         foreach (Match sm in matchesList)
                         {
                             string sUrl = sm.Groups[1].Value;
-                            if (sUrl.StartsWith("/")) sUrl = "https://1plus1.video" + sUrl;
+                            if (sUrl.StartsWith("/")) sUrl = baseUrl + sUrl;
                             
                             string sNameRaw = sm.Groups[2].Value.Trim();
                             string sNumStr = Regex.Match(sNameRaw, @"\d+").Value;
