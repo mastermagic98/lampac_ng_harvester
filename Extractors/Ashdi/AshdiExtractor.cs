@@ -200,6 +200,22 @@ namespace KMM.Harvester.Extractors
                         string safeHtml = Regex.Replace(pageHtml, @"<div[^>]*id=['""]trailer(?:_place|-place)['""][^>]*>.*?<\/div>", "", RegexOptions.Singleline | RegexOptions.IgnoreCase);
                         var iframeMatches = Regex.Matches(safeHtml, @"(?:<iframe|<video|<div)[^>]+(?:src|data-src|data-iframe)=['""]([^'""]*(?:ashdi)[^'""]*)['""]", RegexOptions.IgnoreCase);
 
+                        if (iframeMatches.Count == 0) {
+                            // uaserials.fun та ін.: посилання в JSON-LD "embedUrl"; uakino.eu: у <textarea class="uakino-embed__source">
+                            var embedMatch = Regex.Match(pageHtml, @"""embedUrl""\s*:\s*""([^""]+ashdi\.vip[^""]+)""");
+                            if (!embedMatch.Success) embedMatch = Regex.Match(pageHtml, @"<textarea[^>]*>\s*((?:https?:)?\/\/ashdi\.vip\/[^<\s]+)\s*<\/textarea>", RegexOptions.IgnoreCase);
+                            if (embedMatch.Success) {
+                                string iframeUrl = embedMatch.Groups[1].Value.Replace("\\/", "/");
+                                if (iframeUrl.StartsWith("//")) iframeUrl = "https:" + iframeUrl;
+                                HarvesterDB.AddIframeUrl(tmdbId, "ASHDI", iframeUrl, isTv);
+                                if (await ExtractFromIframeAsync(iframeUrl, tmdbId, title, year, isTv)) {
+                                    AppLogger.Log($"[ASHDI] ✅ Знайдено плеєр (embedUrl) на {baseDomain}");
+                                    found = true;
+                                    break;
+                                }
+                            }
+                        }
+
                         foreach (Match im in iframeMatches) {
                             string src = im.Groups[1].Value;
                             if (src.StartsWith("//")) src = "https:" + src;

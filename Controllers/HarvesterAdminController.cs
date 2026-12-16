@@ -159,11 +159,15 @@ namespace KMM.Harvester.Controllers
             return Json(balancers);
         }
 
-        // Лишає в балансері сайти з файлів сайтів (у їхньому порядку), зберігаючи увімкнено/вимкнено з конфігу.
+        // Ставить на початок сайти з файлів сайтів (у їхньому порядку), зберігаючи увімкнено/вимкнено з конфігу,
+        // а сайти, додані в конфіг вручну, лишає після них (не губимо їх в адмінці).
         private static void SyncSiteList(Dictionary<string, Dictionary<string, bool>> sites, string balancer, Dictionary<string, bool> defaults) {
             sites.TryGetValue(balancer, out var current);
             var list = new Dictionary<string, bool>();
             foreach (var d in defaults) list[d.Key] = current != null && current.TryGetValue(d.Key, out bool on) ? on : d.Value;
+            if (current != null)
+                foreach (var c in current)
+                    if (!list.ContainsKey(c.Key)) list[c.Key] = c.Value;
             sites[balancer] = list;
         }
 
