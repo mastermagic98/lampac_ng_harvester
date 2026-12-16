@@ -134,7 +134,7 @@ namespace KMM.Harvester.Controllers
     }
 
     [Route("harvester")]
-    public class HarvesterAdminController : Controller
+    public partial class HarvesterAdminController : Controller
     {
         private static ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _bfCache = new ConcurrentDictionary<string, ConcurrentDictionary<string, byte>>();
 
@@ -456,6 +456,7 @@ namespace KMM.Harvester.Controllers
                     .info-box p{margin-bottom:8px;font-size:var(--text-sm);display:flex;justify-content:space-between;border-bottom:1px dashed var(--border-subtle);padding-bottom:4px;}
                     .info-box p:last-of-type{border-bottom:none;margin-bottom:0;}
                     .text-ok{color:var(--ok);font-weight:600;}
+                    .text-faint{color:var(--text-faint);}
                     .text-warn{color:var(--warn);font-weight:600;}
                     .text-err{color:var(--err);font-weight:600;}
 
@@ -568,6 +569,9 @@ namespace KMM.Harvester.Controllers
                                 </button>
                                 <button class="tab" :class="{active: activeTab === 'scheduler'}" @click="changeTab('scheduler')">
                                     <i class="fa-solid fa-clock"></i> Планувальник
+                                </button>
+                                <button class="tab" :class="{active: activeTab === 'finder'}" @click="changeTab('finder')">
+                                    <i class="fa-solid fa-magnifying-glass-location"></i> Пошук джерел
                                 </button>
                             </div>
                         </header>
@@ -925,6 +929,94 @@ namespace KMM.Harvester.Controllers
                             <div class="log-console" id="logConsole">
                                 <div v-if="filteredLogs.length === 0" class="log-info">Логи порожні або не відповідають фільтру...</div>
                                 <div v-for="(log, idx) in filteredLogs" :key="idx" :class="{'log-ok': log.includes('+') || log.includes('✅') || log.includes('🏁'), 'log-err': log.includes('❌') || log.includes('ПОМИЛКА') || log.includes('🛑') || log.includes('🔴'), 'log-warn': log.includes('🔍') || log.includes('⏱') || log.includes('⚠️') || log.includes('⏳')}"><span v-html="formatLog(log)"></span></div>
+                            </div>
+                        </div>
+
+                        <div class="panel" :class="{active: activeTab === 'finder'}">
+                            <div class="settings-group">
+                                <h3><i class="fa-solid fa-magnifying-glass-location" style="margin-right:8px;"></i> Пошук сайтів з українським контентом</h3>
+                                <p style="color:var(--text-muted); font-size:var(--text-sm); margin-bottom:15px;">Шукає сайти через вебпошук, для кожного визначає спосіб пошуку (IMDb, TMDB, назва, рік), балансер у плеєрі і чи плеєр віддає потік. У балансер сайт додається лише кнопкою «Додати».</p>
+                                <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                                    <button class="btn btn-success" @click="runFinder" :disabled="finderStats && finderStats.isRunning" style="width:150px;"><i class="fa-solid fa-play" style="margin-right:4px;"></i> Шукати сайти</button>
+                                    <button class="btn btn-danger" @click="stopFinder" :disabled="!finderStats || !finderStats.isRunning" style="width:130px;"><i class="fa-solid fa-stop" style="margin-right:4px;"></i> Стоп</button>
+                                    <input type="text" v-model="finderDomain" class="filter-input" placeholder="або перевірити один сайт: site.tv" style="width:260px; padding-left:12px;" @keyup.enter="checkFinderDomain">
+                                    <button class="btn" @click="checkFinderDomain" :disabled="finderChecking || !finderDomain"><i class="fa-solid" :class="finderChecking ? 'fa-spinner fa-spin' : 'fa-vial'"></i> Перевірити</button>
+                                    <button class="btn" @click="finderShowSettings = !finderShowSettings"><i class="fa-solid fa-sliders"></i> Налаштування пошуку</button>
+                                </div>
+                                <div class="info-box" v-if="finderStats">
+                                    <p><span>Стан:</span> <span :class="finderStats.isRunning ? 'text-warn' : 'text-ok'">{{ finderStats.isRunning ? (finderStats.stage + (finderStats.total ? ' ' + finderStats.done + '/' + finderStats.total : '') + (finderStats.current ? ': ' + finderStats.current : '')) : 'Очікує' }}</span></p>
+                                    <p><span>Останній запуск:</span> <span style="color:var(--text)">{{ finderStats.lastRun ? new Date(finderStats.lastRun).toLocaleString('uk-UA') : 'Ще не запускався' }}</span></p>
+                                    <p><span>Можна додати / потрібен екстрактор:</span> <span><span class="text-ok">{{ finderStats.canAdd }}</span> / <span class="text-warn">{{ finderStats.needsExtractor }}</span></span></p>
+                                    <div v-if="finderStats.errors && finderStats.errors.length > 0">
+                                        <ul class="updated-list" style="color:var(--err); background:rgba(239,68,68,0.15);"><li v-for="err in finderStats.errors">{{ err }}</li></ul>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="settings-group" v-if="finderShowSettings && finderSettings">
+                                <h3><i class="fa-solid fa-sliders" style="margin-right:8px;"></i> Налаштування пошуку</h3>
+                                <div style="display:flex; flex-direction:column; gap:10px; max-width:720px;">
+                                    <label style="font-size:var(--text-sm);">Ключ Brave Search API (безкоштовний тариф на api-dashboard.search.brave.com). Без ключа використовується лише DuckDuckGo.</label>
+                                    <input type="text" v-model="finderSettings.braveApiKey" class="filter-input" placeholder="BSA..." style="padding-left:12px;">
+                                    <label style="font-size:var(--text-sm); display:flex; gap:8px; align-items:center;"><input type="checkbox" v-model="finderSettings.useDuckDuckGo"> DuckDuckGo (без ключа; з сервера іноді показує капчу)</label>
+                                    <label style="font-size:var(--text-sm);">Запити, по одному в рядку. {title}, {orig}, {year} підставляються з тестових фільмів.</label>
+                                    <textarea v-model="finderQueriesText" class="filter-input" rows="6" style="padding:8px 12px; font-family:inherit;"></textarea>
+                                    <label style="font-size:var(--text-sm);">Не перевіряти домени (частина адреси, по одній у рядку):</label>
+                                    <textarea v-model="finderExcludeText" class="filter-input" rows="3" style="padding:8px 12px; font-family:inherit;"></textarea>
+                                    <div style="display:flex; gap:16px; flex-wrap:wrap; font-size:var(--text-sm); align-items:center;">
+                                        <label>Сайтів за запуск <input type="number" v-model.number="finderSettings.maxCandidates" class="filter-input" style="width:80px; padding-left:8px;"></label>
+                                        <label>Повторна перевірка через, днів <input type="number" v-model.number="finderSettings.recheckDays" class="filter-input" style="width:80px; padding-left:8px;"></label>
+                                    </div>
+                                    <div><button class="btn btn-primary" style="width:auto;" @click="saveFinderSettings"><i class="fa-solid fa-floppy-disk"></i> Зберегти</button></div>
+                                </div>
+                            </div>
+
+                            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                                <button class="chip" :class="{active: finderFilter==='actionable'}" @click="finderFilter='actionable'">Можна додати / потрібен екстрактор</button>
+                                <button class="chip" :class="{active: finderFilter==='can_add'}" @click="finderFilter='can_add'">Можна додати</button>
+                                <button class="chip" :class="{active: finderFilter==='needs_extractor'}" @click="finderFilter='needs_extractor'">Потрібен екстрактор</button>
+                                <button class="chip" :class="{active: finderFilter==='all'}" @click="finderFilter='all'">Усі ({{ finderResults.length }})</button>
+                                <button class="chip" :class="{active: finderFilter==='dismissed'}" @click="finderFilter='dismissed'">Приховані</button>
+                            </div>
+                            <div style="border-radius:var(--r-lg); overflow:hidden; border:1px solid var(--border);">
+                                <table>
+                                    <thead><tr><th>Сайт</th><th style="width:210px;">Спосіб пошуку</th><th style="width:260px;">Балансер / плеєр</th><th>Стан</th><th style="width:170px;">Дія</th></tr></thead>
+                                    <tbody>
+                                        <tr v-if="filteredFinder.length === 0"><td colspan="5" style="text-align:center; padding:20px; color:var(--text-muted);">Поки нічого. Натисніть «Шукати сайти» або перевірте сайт вручну.</td></tr>
+                                        <tr v-for="c in filteredFinder" :key="c.domain">
+                                            <td>
+                                                <a :href="c.url || ('https://' + c.domain)" target="_blank" class="id-link"><strong>{{ c.domain }}</strong></a><br>
+                                                <span style="color:var(--text-faint); font-size:var(--text-xs);">{{ c.engine || '?' }} · {{ c.isUkrainian ? 'укр' : 'не укр' }}<span v-if="c.protection !== 'none'"> · захист: {{ c.protection }}</span> · {{ c.origin }}</span>
+                                                <div v-if="c.foundBy" style="color:var(--text-faint); font-size:var(--text-xs);" :title="c.foundBy">запит: {{ c.foundBy.length > 40 ? c.foundBy.substring(0, 40) + '…' : c.foundBy }}</div>
+                                            </td>
+                                            <td style="font-size:var(--text-xs);">
+                                                <div><span :class="c.searchByImdb ? 'text-ok' : 'text-faint'">{{ c.searchByImdb ? '✔' : '✘' }} IMDb</span> · <span :class="c.searchByTmdb ? 'text-ok' : 'text-faint'">{{ c.searchByTmdb ? '✔' : '✘' }} TMDB</span></div>
+                                                <div><span :class="c.searchByTitle ? 'text-ok' : 'text-faint'">{{ c.searchByTitle ? '✔' : '✘' }} назва</span> · <span :class="c.searchByOrigTitle ? 'text-ok' : 'text-faint'">{{ c.searchByOrigTitle ? '✔' : '✘' }} оригінал</span> · <span :class="c.yearOnPage ? 'text-ok' : 'text-faint'">{{ c.yearOnPage ? '✔' : '✘' }} рік</span></div>
+                                                <a v-if="c.samplePage" :href="c.samplePage" target="_blank" class="id-link">сторінка-приклад</a>
+                                            </td>
+                                            <td style="font-size:var(--text-xs);">
+                                                <div v-if="!c.players || c.players.length === 0" style="color:var(--text-faint);">—</div>
+                                                <div v-for="p in c.players" :title="p.sampleUrl">
+                                                    <strong :class="p.playable ? 'text-ok' : (p.configKey ? 'text-warn' : 'text-err')">{{ p.balancer }}</strong> <span style="color:var(--text-faint);">{{ p.host }}</span><br>
+                                                    <span style="color:var(--text-muted);">{{ p.playNote }}</span>
+                                                </div>
+                                            </td>
+                                            <td style="font-size:var(--text-xs);">
+                                                <strong :class="finderStatusClass(c.status)">{{ finderStatusText(c.status) }}</strong><br>
+                                                <span style="color:var(--text-muted);">{{ c.note }}</span><br>
+                                                <span style="color:var(--text-faint);">{{ new Date(c.checkedAt).toLocaleString('uk-UA') }}</span>
+                                                <details v-if="c.log && c.log.length"><summary style="cursor:pointer; color:var(--text-faint);">хід перевірки</summary><div v-for="l in c.log" style="color:var(--text-muted);">{{ l }}</div></details>
+                                            </td>
+                                            <td>
+                                                <div style="display:flex; flex-direction:column; gap:6px;">
+                                                    <button v-for="b in finderAddable(c)" class="btn btn-success" @click="addFinderSite(c, b)"><i class="fa-solid fa-plus"></i> Додати в {{ b }}</button>
+                                                    <button class="btn" @click="recheckFinder(c)" :disabled="finderChecking"><i class="fa-solid fa-rotate"></i> Перевірити знову</button>
+                                                    <button class="btn" @click="dismissFinder(c, !c.dismissed)"><i class="fa-solid" :class="c.dismissed ? 'fa-eye' : 'fa-eye-slash'"></i> {{ c.dismissed ? 'Показати' : 'Приховати' }}</button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
 
@@ -1409,6 +1501,15 @@ namespace KMM.Harvester.Controllers
                         el: '#app',
                         data: {
                             activeTab: 'db',
+                            finderStats: null,
+                            finderResults: [],
+                            finderSettings: null,
+                            finderQueriesText: '',
+                            finderExcludeText: '',
+                            finderShowSettings: false,
+                            finderDomain: '',
+                            finderChecking: false,
+                            finderFilter: 'actionable',
                             activeSettingTab: 'world',
                             logFilter: '',
                             isLogsPaused: false,
@@ -1451,6 +1552,17 @@ namespace KMM.Harvester.Controllers
                             balancerList: ['Tortuga', 'ASHDI', 'Hdvbua', 'UAflix', 'Franko', 'CisSedici', 'MoviesTape', 'Teleportal', '1plus1', 'VidLink', 'Liveam', 'DTube']
                         },
                         computed: {
+                            filteredFinder() {
+                                const order = { can_add: 0, needs_extractor: 1, no_player: 2, known: 3, not_ukrainian: 4, unreachable: 5, error: 6 };
+                                let list = this.finderResults.filter(c => {
+                                    if (this.finderFilter === 'dismissed') return c.dismissed;
+                                    if (c.dismissed) return false;
+                                    if (this.finderFilter === 'actionable') return c.status === 'can_add' || c.status === 'needs_extractor';
+                                    if (this.finderFilter === 'all') return true;
+                                    return c.status === this.finderFilter;
+                                });
+                                return list.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || a.domain.localeCompare(b.domain));
+                            },
                             dbLookup() {
                                 let map = {};
                                 for (let i = 0; i < this.dbData.length; i++) {
@@ -1655,6 +1767,7 @@ namespace KMM.Harvester.Controllers
                                 if (tab === 'settings') { this.loadSettings(); this.loadTestTitles(); }
                                 if (tab === 'logs') { this.loadLogs(); this.autoRefreshTimer = setInterval(this.loadLogs, 2500); }
                                 if (tab === 'scheduler') { this.loadSchedulerStats(); this.autoRefreshTimer = setInterval(this.loadSchedulerStats, 2000); }
+                                if (tab === 'finder') { this.loadFinder(); this.loadFinderSettings(); this.autoRefreshTimer = setInterval(() => { this.loadFinderStatus(); if (this.finderStats && this.finderStats.isRunning) this.loadFinderResults(); }, 3000); }
                             },
                             getStatusColor(status) {
                                 if (!status) return 'gray'; const s = status.toLowerCase();
@@ -1817,6 +1930,62 @@ namespace KMM.Harvester.Controllers
                             async runScheduler() { await fetch('/harvester/api/scheduler/run', { method: 'POST' }); this.loadSchedulerStats(); },
                             async stopScheduler() { await fetch('/harvester/api/scheduler/stop', { method: 'POST' }); this.loadSchedulerStats(); },
 
+                            // ---- Пошук джерел ----
+                            async loadFinder() { await Promise.all([this.loadFinderStatus(), this.loadFinderResults()]); },
+                            async loadFinderStatus() { let r = await fetch('/harvester/api/finder/status'); if (r.ok) this.finderStats = await r.json(); },
+                            async loadFinderResults() { let r = await fetch('/harvester/api/finder/results'); if (r.ok) this.finderResults = await r.json(); },
+                            async loadFinderSettings() {
+                                let r = await fetch('/harvester/api/finder/settings'); if (!r.ok) return;
+                                this.finderSettings = await r.json();
+                                this.finderQueriesText = (this.finderSettings.queries || []).join('\n');
+                                this.finderExcludeText = (this.finderSettings.excludeDomains || []).join('\n');
+                            },
+                            async saveFinderSettings() {
+                                let body = Object.assign({}, this.finderSettings, {
+                                    queries: this.finderQueriesText.split('\n').map(x => x.trim()).filter(x => x),
+                                    excludeDomains: this.finderExcludeText.split('\n').map(x => x.trim()).filter(x => x)
+                                });
+                                let r = await fetch('/harvester/api/finder/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+                                if (r.ok) { await this.loadFinderSettings(); alert('Налаштування пошуку збережено'); }
+                            },
+                            async runFinder() { await fetch('/harvester/api/finder/run', { method: 'POST' }); this.loadFinderStatus(); },
+                            async stopFinder() { await fetch('/harvester/api/finder/stop', { method: 'POST' }); this.loadFinderStatus(); },
+                            async checkFinderDomain() {
+                                if (!this.finderDomain || this.finderChecking) return;
+                                this.finderChecking = true;
+                                try {
+                                    let fd = new FormData(); fd.append('domain', this.finderDomain.trim());
+                                    let r = await fetch('/harvester/api/finder/check', { method: 'POST', body: fd });
+                                    let j = await r.json();
+                                    if (!j.success) alert(j.error || 'Помилка перевірки');
+                                    else { this.finderDomain = ''; this.finderFilter = 'all'; }
+                                    await this.loadFinderResults();
+                                } finally { this.finderChecking = false; }
+                            },
+                            async recheckFinder(c) { this.finderDomain = c.url || c.domain; await this.checkFinderDomain(); },
+                            async addFinderSite(c, balancer) {
+                                if (!confirm(`Додати ${c.domain} у балансер ${balancer}?`)) return;
+                                let fd = new FormData(); fd.append('domain', c.domain); fd.append('balancer', balancer);
+                                let r = await fetch('/harvester/api/finder/add', { method: 'POST', body: fd });
+                                let j = await r.json();
+                                if (!j.success) alert(j.error || 'Не вдалося додати');
+                                await this.loadFinderResults();
+                            },
+                            async dismissFinder(c, dismissed) {
+                                let fd = new FormData(); fd.append('domain', c.domain); fd.append('dismissed', dismissed);
+                                await fetch('/harvester/api/finder/dismiss', { method: 'POST', body: fd });
+                                await this.loadFinderResults();
+                            },
+                            finderAddable(c) {
+                                const accepts = ['ASHDI', 'Tortuga', 'Hdvbua'];
+                                let keys = (c.players || []).map(p => p.configKey).filter(k => k && accepts.includes(k) && !(c.alreadyIn || []).includes(k));
+                                return [...new Set(keys)];
+                            },
+                            finderStatusText(s) {
+                                return ({ can_add: 'Можна додати', needs_extractor: 'Потрібен екстрактор', known: 'Уже є', no_player: 'Плеєр не знайдено', not_ukrainian: 'Не україномовний', unreachable: 'Недоступний', error: 'Помилка' })[s] || s;
+                            },
+                            finderStatusClass(s) { return s === 'can_add' ? 'text-ok' : (s === 'needs_extractor' ? 'text-warn' : (s === 'error' || s === 'unreachable' ? 'text-err' : '')); },
+
                             async uploadCsvFile() {
                                 if (!this.csvFile) return;
                                 let fd = new FormData();
@@ -1869,6 +2038,7 @@ namespace KMM.Harvester.Controllers
         [HttpGet("settings")]
         [HttpGet("logs")]
         [HttpGet("scheduler")]
+        [HttpGet("finder")]
         public ActionResult Index() {
             if (!IsAuthorized()) return Redirect("/harvester/auth");
             return Content(RenderSpa(), "text/html; charset=utf-8");
