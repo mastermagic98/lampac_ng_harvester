@@ -78,6 +78,10 @@ namespace KMM.Harvester
             AddSearch("kmm_liveam");
             AddSearch("kmm_teleportal");
 
+            // Щоденне оновлення з kinobazaua.com (перший запуск — повний імпорт).
+            if (!HarvesterScheduler.ExtraDailyJobs.Contains(KinobazaSync.DailyJob))
+                HarvesterScheduler.ExtraDailyJobs.Add(KinobazaSync.DailyJob);
+
             HarvesterScheduler.StartBackgroundWorker();
         }
 
