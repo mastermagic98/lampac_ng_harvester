@@ -134,7 +134,7 @@ namespace KMM.Harvester.Controllers
     }
 
     [Route("harvester")]
-    public class HarvesterAdminController : Controller
+    public partial class HarvesterAdminController : Controller
     {
         private static ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _bfCache = new ConcurrentDictionary<string, ConcurrentDictionary<string, byte>>();
 
