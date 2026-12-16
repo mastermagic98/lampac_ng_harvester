@@ -95,7 +95,7 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
         private const string UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
 
         private static HttpClient CreateClient() {
-            var c = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = true }) { Timeout = TimeSpan.FromSeconds(20) };
+            var c = new HttpClient(ScanHttp.Wrap(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = true })) { Timeout = TimeSpan.FromSeconds(20) };
             c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", UA);
             c.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Language", "uk,en;q=0.8");
             return c;
@@ -109,6 +109,7 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
             }
             var token = _cts.Token;
             Task.Run(async () => {
+                ScanContext.MarkBackground();
                 try { await RunAsync(token); }
                 catch (OperationCanceledException) { AppLogger.Log("[Finder] ⏹️ Пошук джерел зупинено."); }
                 catch (Exception ex) { Errors.Add(ex.Message); AppLogger.Log($"[Finder] ❌ {ex.Message}"); }
@@ -163,6 +164,8 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
                 if (res.Status == "needs_extractor") FoundNeedsExtractor++;
                 if (res.Status == "can_add" || res.Status == "needs_extractor")
                     AppLogger.Log($"[Finder] ✨ {domain}: {res.Note}");
+                // Перевірка сайту — до десятка запитів і, можливо, браузер; між сайтами даємо серверу перепочити.
+                await ScanJobs.PaceAsync(ct);
             }
 
             AppLogger.Log($"[Finder] ✅ Готово: перевірено {Done}, можна додати {FoundCanAdd}, потрібен екстрактор {FoundNeedsExtractor}.");
@@ -208,6 +211,7 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
             var res = new List<(string, string, string)>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool useBrave = !string.IsNullOrWhiteSpace(s.BraveApiKey);
+            bool useDdg = s.UseDuckDuckGo;
             if (!useBrave && !s.UseDuckDuckGo) { Errors.Add("Не вибрано жодного пошуковика: вкажіть ключ Brave або увімкніть DuckDuckGo"); return res; }
 
             using (var client = CreateClient()) {
@@ -217,13 +221,22 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
                     var urls = new List<(string url, string origin)>();
                     if (useBrave) {
                         try { foreach (var u in await BraveAsync(client, s.BraveApiKey, q, ct)) urls.Add((u, "brave")); }
-                        catch (Exception ex) when (!(ex is OperationCanceledException)) { AddError($"Brave: {ex.Message}"); }
+                        catch (Exception ex) when (!(ex is OperationCanceledException)) {
+                            AddError($"Brave: {ex.Message}");
+                            // Ліміт або неправильний ключ — до кінця запуску Brave не чіпаємо.
+                            if (ex.Message.Contains("429") || ex.Message.Contains("401") || ex.Message.Contains("422") || ex is HostCooldownException) useBrave = false;
+                        }
                     }
-                    if (s.UseDuckDuckGo) {
+                    if (useDdg) {
+                        // Паузу між запитами (4 с) тримає PoliteHandler (api_interval_ms у scan_policy.json).
                         try { foreach (var u in await DuckDuckGoAsync(client, q, ct)) urls.Add((u, "duckduckgo")); }
-                        catch (Exception ex) when (!(ex is OperationCanceledException)) { AddError($"DuckDuckGo: {ex.Message}"); }
-                        await Task.Delay(1500, ct); // не частіше, ніж раз на 1,5 с, щоб не отримати капчу
+                        catch (Exception ex) when (!(ex is OperationCanceledException)) {
+                            AddError($"DuckDuckGo: {ex.Message}");
+                            // Після капчі кожен наступний запит лише продовжує блокування — вимикаємо DDG до кінця запуску.
+                            if (ex.Message.Contains("капча") || ex is HostCooldownException) useDdg = false;
+                        }
                     }
+                    if (!useBrave && !useDdg) { AddError("Пошуковики обмежили запити, вебпошук зупинено до наступного запуску"); break; }
                     foreach (var (u, origin) in urls) {
                         string host = BalancerFingerprints.HostOf(u);
                         if (IsExcluded(host, s) || !seen.Add(host)) continue;

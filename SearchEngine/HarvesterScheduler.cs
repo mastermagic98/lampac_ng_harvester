@@ -52,6 +52,24 @@ namespace KMM.Harvester.SearchEngine
         private static CancellationTokenSource _bgWorkerCts;
         private static bool _isBgWorkerRunning = false;
 
+        // Запис черги CSV на диск не частіше, ніж раз на CsvSaveEvery (файл може бути великим).
+        private static DateTime _lastCsvSave = DateTime.MinValue;
+        private static bool _csvDirty;
+        private static readonly TimeSpan CsvSaveEvery = TimeSpan.FromSeconds(15);
+
+        private static readonly string StateFilePath = "database/Harvester/scheduler_state.json";
+
+        private class SchedulerState {
+            public DateTime? LastCheckRun { get; set; }
+            public DateTime? LastDailyRun { get; set; }
+        }
+
+        /// <summary>
+        /// Додаткові щоденні задачі (наприклад, інкрементальна синхронізація з Кінобазою). Фоновий цикл викликає їх
+        /// раз на добу, коли не йде інша важка задача. Задача сама бере слот через ScanJobs.TryBegin і HTTP через ScanHttp.
+        /// </summary>
+        public static readonly List<Func<CancellationToken, Task>> ExtraDailyJobs = new List<Func<CancellationToken, Task>>();
+
         static HarvesterScheduler() {
             LoadCsvBase();
         }
@@ -70,12 +88,61 @@ namespace KMM.Harvester.SearchEngine
             }
         }
 
-        private static void SaveCsvBase() {
+        /// <summary>Записати чергу CSV. Без force — не частіше, ніж раз на 15 с (інакше лише позначка "є зміни").</summary>
+        private static void SaveCsvBase(bool force = false) {
             lock (_csvLock) {
+                _csvDirty = true;
+                if (!force && DateTime.Now - _lastCsvSave < CsvSaveEvery) return;
                 try {
-                    File.WriteAllText(CsvBaseFilePath, JsonConvert.SerializeObject(_csvBase, Formatting.Indented));
+                    string tmp = CsvBaseFilePath + ".tmp";
+                    File.WriteAllText(tmp, JsonConvert.SerializeObject(_csvBase));
+                    File.Move(tmp, CsvBaseFilePath, true);
+                    _csvDirty = false;
+                    _lastCsvSave = DateTime.Now;
                 } catch { }
             }
+        }
+
+        private static void FlushCsvBase() {
+            lock (_csvLock) { if (_csvDirty) SaveCsvBase(force: true); }
+        }
+
+        /// <summary>
+        /// Додати записи в чергу CSV (наприклад, із синхронізації з Кінобазою). Дублікати (TmdbId + ContentType) пропускаються.
+        /// Повертає кількість доданих.
+        /// </summary>
+        public static int EnqueueCsvItems(IEnumerable<CsvItem> items) {
+            if (items == null) return 0;
+            int added = 0;
+            lock (_csvLock) {
+                var existing = new HashSet<string>(_csvBase.Select(x => x.TmdbId + "|" + x.ContentType));
+                foreach (var it in items) {
+                    if (it == null || it.TmdbId <= 0) continue;
+                    if (string.IsNullOrEmpty(it.ContentType)) it.ContentType = "auto";
+                    if (!existing.Add(it.TmdbId + "|" + it.ContentType)) continue;
+                    if (it.AddedAt == default) it.AddedAt = DateTime.Now;
+                    _csvBase.Add(it);
+                    added++;
+                }
+                if (added > 0) SaveCsvBase(force: true);
+            }
+            return added;
+        }
+
+        private static SchedulerState LoadState() {
+            try {
+                if (File.Exists(StateFilePath)) return JsonConvert.DeserializeObject<SchedulerState>(File.ReadAllText(StateFilePath)) ?? new SchedulerState();
+            } catch { }
+            return new SchedulerState();
+        }
+
+        private static void SaveState(SchedulerState st) {
+            try { File.WriteAllText(StateFilePath, JsonConvert.SerializeObject(st, Formatting.Indented)); } catch { }
+        }
+
+        private static bool InQuietHours() {
+            var hours = ScanPolicy.Current.QuietHours;
+            return hours == null || hours.Count == 0 || hours.Contains(DateTime.Now.Hour);
         }
 
         public static int GetQueueCount() {
@@ -89,7 +156,7 @@ namespace KMM.Harvester.SearchEngine
         public static void ClearCsvBase() {
             lock (_csvLock) {
                 _csvBase.Clear();
-                SaveCsvBase();
+                SaveCsvBase(force: true);
             }
             AppLogger.Log("[CSV Base] 🗑️ Базу CSV успішно очищено.");
         }
@@ -98,7 +165,7 @@ namespace KMM.Harvester.SearchEngine
             if (ids == null || ids.Count == 0) return;
             lock (_csvLock) {
                 _csvBase.RemoveAll(x => ids.Contains(x.TmdbId));
-                SaveCsvBase();
+                SaveCsvBase(force: true);
             }
             AppLogger.Log($"[CSV Base] 🗑️ Видалено {ids.Count} вибраних записів з черги.");
         }
@@ -109,45 +176,76 @@ namespace KMM.Harvester.SearchEngine
                 if (item != null) {
                     item.LastScanAt = DateTime.Now;
                     item.IsProcessed = true;
-                    SaveCsvBase();
+                    SaveCsvBase(force: true);
                 }
             }
         }
 
+        /// <summary>
+        /// Фоновий цикл. Прокидається раз на 30 хв і вирішує, чи пора щось робити:
+        ///  - резервна копія раз на 7 днів;
+        ///  - черга CSV — партіями по csv_batch_size, щоб не тримати сайти під навантаженням добу поспіль;
+        ///  - перевірка бази раз на scheduler_interval_hours (час останнього запуску зберігається у файл,
+        ///    тому перезапуск контейнера більше не запускає повне сканування одразу).
+        /// Якщо зараз іде інша важка задача (ручний обхід, масове оновлення), цей прохід пропускається.
+        /// </summary>
         public static void StartBackgroundWorker() {
             if (_isBgWorkerRunning) return;
             _isBgWorkerRunning = true;
             _bgWorkerCts = new CancellationTokenSource();
+            var token = _bgWorkerCts.Token;
 
             Task.Run(async () => {
-                await Task.Delay(TimeSpan.FromMinutes(1), _bgWorkerCts.Token);
-                AppLogger.Log("[Scheduler] 🟢 Фоновий процес Планувальника запущено.");
+                ScanContext.MarkBackground();
+                try {
+                    await Task.Delay(TimeSpan.FromMinutes(5), token);
+                    AppLogger.Log("[Scheduler] 🟢 Фоновий процес Планувальника запущено.");
 
-                while (!_bgWorkerCts.Token.IsCancellationRequested) {
-                    try {
-                        var lastBackup = HarvesterDB.GetLastBackupDate();
-                        if (lastBackup == null || (DateTime.Now - lastBackup.Value).TotalDays >= 7) {
-                            AppLogger.Log("[Scheduler] 🔄 Розпочато щотижневе резервне копіювання...");
-                            if (HarvesterDB.BackupDatabases()) {
-                                AppLogger.Clear();
-                                AppLogger.Log("[Scheduler] 🧹 Логи успішно очищено за розкладом.");
+                    while (!token.IsCancellationRequested) {
+                        try {
+                            var lastBackup = HarvesterDB.GetLastBackupDate();
+                            if (lastBackup == null || (DateTime.Now - lastBackup.Value).TotalDays >= 7) {
+                                AppLogger.Log("[Scheduler] 🔄 Розпочато щотижневе резервне копіювання...");
+                                if (HarvesterDB.BackupDatabases()) {
+                                    AppLogger.Clear();
+                                    AppLogger.Log("[Scheduler] 🧹 Логи успішно очищено за розкладом.");
+                                }
                             }
+                        } catch { }
+
+                        if (InQuietHours()) {
+                            try {
+                                var daily = LoadState();
+                                if (ExtraDailyJobs.Count > 0 && ScanJobs.Current == null && (daily.LastDailyRun == null || DateTime.Now - daily.LastDailyRun.Value >= TimeSpan.FromHours(24))) {
+                                    daily.LastDailyRun = DateTime.Now;
+                                    SaveState(daily);
+                                    foreach (var extra in ExtraDailyJobs.ToList()) {
+                                        try { await extra(token); }
+                                        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                                        catch (Exception ex) { AppLogger.Log($"[Scheduler] ⚠️ Щоденна задача: {ex.Message}"); }
+                                    }
+                                }
+
+                                if (!IsCrawlerRunning && ScanJobs.Current == null && GetQueueCount() > 0) {
+                                    AppLogger.Log("[Scheduler] 🔄 Обробка черги CSV (партія)...");
+                                    await ProcessCsvBaseAsync(null, null, Math.Max(1, ScanPolicy.Current.CsvBatchSize));
+                                }
+
+                                var st = LoadState();
+                                var interval = TimeSpan.FromHours(Math.Max(1, ScanPolicy.Current.SchedulerIntervalHours));
+                                if (!IsSchedulerChecking && ScanJobs.Current == null && (st.LastCheckRun == null || DateTime.Now - st.LastCheckRun.Value >= interval)) {
+                                    await RunCheckAsync();
+                                }
+                            }
+                            catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+                            catch (Exception ex) { AppLogger.Log($"[Scheduler] ⚠️ Помилка: {ex.Message}"); }
                         }
-                    } catch { }
 
-                    if (!IsCrawlerRunning && GetQueueCount() > 0) {
-                        AppLogger.Log("[Scheduler] 🔄 Знайдено записи, що очікують сканування в базі CSV. Запуск фонової обробки...");
-                        await ProcessCsvBaseAsync(null);
+                        await Task.Delay(TimeSpan.FromMinutes(30), token);
                     }
-
-                    if (!IsSchedulerChecking) {
-                        try { await RunCheckAsync(); }
-                        catch (Exception ex) { AppLogger.Log($"[Scheduler] ⚠️ Помилка: {ex.Message}"); }
-                    }
-
-                    await Task.Delay(TimeSpan.FromHours(12), _bgWorkerCts.Token);
                 }
-            }, _bgWorkerCts.Token);
+                catch (OperationCanceledException) { }
+            }, token);
         }
 
         public static void StopBackgroundWorker() {
@@ -169,13 +267,19 @@ namespace KMM.Harvester.SearchEngine
         public static void StopCrawler() {
             if (IsCrawlerRunning && _crawlerCts != null) {
                 _crawlerCts.Cancel();
+                // IsCrawlerRunning скидається у finally задачі, коли вона справді завершиться,
+                // інакше новий запуск міг стартувати поверх ще живого старого.
                 AppLogger.Log("[Crawler] 🛑 Сканування зупинено користувачем.");
-                IsCrawlerRunning = false;
             }
         }
 
         public static async Task RunCheckAsync() {
             if (IsSchedulerChecking) return;
+            using var job = ScanJobs.TryBegin("Планувальник: оновлення бази");
+            if (job == null) {
+                AppLogger.Log($"[Scheduler] ⏸️ Пропуск: зараз виконується \"{ScanJobs.Current}\".");
+                return;
+            }
 
             _schedulerCts = new CancellationTokenSource();
             IsSchedulerChecking = true;
@@ -242,7 +346,13 @@ namespace KMM.Harvester.SearchEngine
                 }
 
                 AppLogger.Log("[Scheduler] ⏱️ Починаємо перевірку бази (серіали та фільми)...");
-                var activeBalancers = HarvesterConfig.Sites.Keys.ToList();
+                // Лише увімкнені балансери з хоча б одним увімкненим сайтом. Раніше рахувались усі ключі config.json
+                // (разом з вимкненими й віртуальними), тож майже кожен фільм вважався "неповним" і перешукувався щомісяця.
+                var activeBalancers = HarvesterConfig.Sites
+                    .Where(b => !(b.Value.TryGetValue("enable_balancer", out bool en) && !en))
+                    .Where(b => b.Value.Any(x => HarvesterDomains.IsSiteKey(x.Key) && x.Value))
+                    .Where(b => !b.Key.Equals("UAkinoTV", StringComparison.OrdinalIgnoreCase))
+                    .Select(b => b.Key).ToList();
                 var now = DateTime.Now;
 
                 var itemsToUpdate = HarvesterDB.Cache.Values.Where(x => {
@@ -254,16 +364,29 @@ namespace KMM.Harvester.SearchEngine
                         if (foundCount > 0 && foundCount < activeBalancers.Count && (now - x.UpdatedAt).TotalDays >= 30) return true;
                         return false;
                     }
-                }).ToList();
+                })
+                // TV, у яких наступна серія ще не вийшла, не потребують запиту до TMDb.
+                .Where(x => !(x.Type == "TV" && x.NextEpisodeDate.HasValue && now < x.NextEpisodeDate.Value.AddDays(1)))
+                .OrderBy(x => x.UpdatedAt)
+                .ToList();
+
+                int maxItems = Math.Max(1, ScanPolicy.Current.SchedulerMaxItems);
+                if (itemsToUpdate.Count > maxItems) {
+                    AppLogger.Log($"[Scheduler] ℹ️ Потребують оновлення {itemsToUpdate.Count}, за цей запуск беремо {maxItems} найстаріших (решта — наступного разу).");
+                    itemsToUpdate = itemsToUpdate.Take(maxItems).ToList();
+                }
 
                 if (itemsToUpdate.Count == 0) {
                     AppLogger.Log("[Scheduler] ℹ️ Немає контенту, що потребує оновлення.");
                     return;
                 }
 
-                var handler = new HttpClientHandler() { AutomaticDecompression = DecompressionMethods.All, UseCookies = true };
-                using var client = new HttpClient(handler);
+                using var client = ScanHttp.CreateClient();
                 client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+
+                // Базу пишемо на диск пачками, а не після кожного серіалу.
+                int dirty = 0;
+                void MarkDirty() { if (++dirty >= 25) { HarvesterDB.SaveToFile(); dirty = 0; } }
 
                 foreach (var item in itemsToUpdate) {
                     if (_schedulerCts.Token.IsCancellationRequested) break;
@@ -280,7 +403,7 @@ namespace KMM.Harvester.SearchEngine
                                 
                                 if (response.StatusCode == HttpStatusCode.NotFound) {
                                     item.Status = "Видалено з TMDb";
-                                    HarvesterDB.SaveToFile();
+                                    MarkDirty();
                                     LastSchedulerErrorDetails.Add($"[АВТОФІКС] Серіал {item.TmdbId} позначено як 'Видалено з TMDb'.");
                                 }
                                 continue; 
@@ -331,9 +454,9 @@ namespace KMM.Harvester.SearchEngine
 
                                     LastSchedulerUpdatedCount++;
                                     LastSchedulerUpdatedItems.Add($"{item.TitleUa} (S{lastS}E{lastE})");
-                                    await Task.Delay(3000, _schedulerCts.Token);
-                                }
-                            } else { HarvesterDB.SaveToFile(); }
+                                    await ScanJobs.PaceAsync(_schedulerCts.Token);
+                                } else { MarkDirty(); }
+                            } else { MarkDirty(); }
                         }
                         else {
                             AppLogger.Log($"[Scheduler] 🔄 Повторний пошук фільму '{item.TitleUa}' ({item.Year})...");
@@ -355,10 +478,10 @@ namespace KMM.Harvester.SearchEngine
 
                             LastSchedulerUpdatedCount++;
                             LastSchedulerUpdatedItems.Add($"{item.TitleUa} (Фільм)");
-                            await Task.Delay(3000, _schedulerCts.Token);
+                            await ScanJobs.PaceAsync(_schedulerCts.Token);
                         }
                     }
-                    catch (TaskCanceledException) { break; }
+                    catch (OperationCanceledException) when (_schedulerCts.Token.IsCancellationRequested) { break; }
                     catch (Exception ex) {
                         LastSchedulerErrors++;
                         LastSchedulerErrorDetails.Add($"[ID: {item.TmdbId}] {ex.Message}");
@@ -366,15 +489,20 @@ namespace KMM.Harvester.SearchEngine
                     }
                 }
 
+                if (dirty > 0) HarvesterDB.SaveToFile();
+
                 if (!_schedulerCts.Token.IsCancellationRequested) {
                     AppLogger.Log($"[Scheduler] 🏁 Перевірку всіх незавершених серіалів та фільмів завершено.");
                     AppLogger.Log($"[Scheduler] ✅ Загалом оновлено: {LastSchedulerUpdatedCount} елементів.");
                 }
             }
-            catch (TaskCanceledException) { }
+            catch (OperationCanceledException) { }
             finally {
                 LastSchedulerRun = DateTime.Now;
                 IsSchedulerChecking = false;
+                var st = LoadState();
+                st.LastCheckRun = DateTime.Now;
+                SaveState(st);
             }
         }
 
@@ -422,7 +550,7 @@ namespace KMM.Harvester.SearchEngine
                             }
                         }
                     }
-                    SaveCsvBase();
+                    SaveCsvBase(force: true);
                 }
             } catch (Exception ex) {
                 AppLogger.Log($"[CSV Crawler] ❌ Помилка імпорту: {ex.Message}");
@@ -453,8 +581,14 @@ namespace KMM.Harvester.SearchEngine
             return false;
         }
 
-        public static async Task ProcessCsvBaseAsync(string targetBalancer, List<long> targetIds = null) {
+        /// <param name="maxItems">Скільки записів обробити за цей виклик (0 — усі). Фоновий цикл бере партіями.</param>
+        public static async Task ProcessCsvBaseAsync(string targetBalancer, List<long> targetIds = null, int maxItems = 0) {
             if (IsCrawlerRunning) return;
+            using var job = ScanJobs.TryBegin("Обробка черги CSV");
+            if (job == null) {
+                AppLogger.Log($"[CSV Crawler] ⏸️ Не запущено: зараз виконується \"{ScanJobs.Current}\".");
+                return;
+            }
 
             _crawlerCts = new CancellationTokenSource();
             IsCrawlerRunning = true;
@@ -466,14 +600,19 @@ namespace KMM.Harvester.SearchEngine
             try {
                 AppLogger.Log($"[CSV Crawler] 🚀 Початок обробки бази CSV...");
 
-                var handler = new HttpClientHandler() { AutomaticDecompression = DecompressionMethods.All };
-                using var client = new HttpClient(handler);
+                using var client = ScanHttp.CreateClient();
                 client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
 
                 int skippedDb = 0;
+                int handled = 0;
 
                 while (true) {
                     if (_crawlerCts.Token.IsCancellationRequested) break;
+                    if (maxItems > 0 && handled >= maxItems) {
+                        AppLogger.Log($"[CSV Crawler] ⏸️ Партію з {maxItems} записів оброблено, решта — у наступному проході.");
+                        break;
+                    }
+                    handled++;
 
                     CsvItem item = null;
                     lock (_csvLock) {
@@ -589,8 +728,10 @@ namespace KMM.Harvester.SearchEngine
                             if (targetIds != null) targetIds.Remove(item.TmdbId);
                         }
 
-                        await Task.Delay(2500, _crawlerCts.Token);
+                        await ScanJobs.PaceAsync(_crawlerCts.Token);
 
+                    } catch (OperationCanceledException) when (_crawlerCts.Token.IsCancellationRequested) {
+                        break;
                     } catch (Exception ex) {
                         LastCrawlerErrors++;
                         LastCrawlerErrorDetails.Add($"TMDb {item.TmdbId}: {ex.Message}");
@@ -599,7 +740,7 @@ namespace KMM.Harvester.SearchEngine
                         lock (_csvLock) {
                             if (targetIds != null) targetIds.Remove(item.TmdbId);
                         }
-                        await Task.Delay(5000, _crawlerCts.Token);
+                        await ScanJobs.PaceAsync(_crawlerCts.Token, 8000);
                     }
                 }
 
@@ -608,9 +749,10 @@ namespace KMM.Harvester.SearchEngine
                 if (!_crawlerCts.Token.IsCancellationRequested)
                     AppLogger.Log($"[CSV Crawler] 🎉 Обробка бази завершена! Додано/Оновлено релізів: {LastCrawlerAddedCount}.");
 
-            } catch (TaskCanceledException) { 
+            } catch (OperationCanceledException) { 
                 AppLogger.Log("[CSV Crawler] 🛑 Обробку скасовано користувачем.");
             } finally {
+                FlushCsvBase();
                 LastCrawlerRun = DateTime.Now;
                 IsCrawlerRunning = false;
             }
@@ -645,6 +787,11 @@ namespace KMM.Harvester.SearchEngine
         public static void CrawlTmdbAsync(string yearStr, string type, string targetBalancer = null) {
             if (!int.TryParse(yearStr, out int year)) return;
             if (IsCrawlerRunning) return;
+            var job = ScanJobs.TryBegin($"Обхід TMDb {type} {year}");
+            if (job == null) {
+                AppLogger.Log($"[Crawler] ⏸️ Не запущено: зараз виконується \"{ScanJobs.Current}\".");
+                return;
+            }
 
             _crawlerCts = new CancellationTokenSource();
             IsCrawlerRunning = true;
@@ -654,12 +801,12 @@ namespace KMM.Harvester.SearchEngine
             LastCrawlerErrorDetails.Clear();
 
             Task.Run(async () => {
+                ScanContext.MarkBackground();
                 try {
                     string extraMsg = string.IsNullOrEmpty(targetBalancer) ? "Всі балансери" : targetBalancer;
                     AppLogger.Log($"[Crawler] 🚀 Розпочато масове сканування TMDb: {type}, рік {year} ({extraMsg}).");
 
-                    var handler = new HttpClientHandler() { AutomaticDecompression = DecompressionMethods.All, UseCookies = true };
-                    using var client = new HttpClient(handler);
+                    using var client = ScanHttp.CreateClient();
                     
                     string endpoint = type.ToLower() == "tv" ? "discover/tv" : "discover/movie";
                     string dateParam = type.ToLower() == "tv" ? "first_air_date_year" : "primary_release_year";
@@ -714,10 +861,11 @@ namespace KMM.Harvester.SearchEngine
                                             HarvesterDB.SaveToFile();
                                         }
                                     }
-                                    await Task.Delay(3000, _crawlerCts.Token);
+                                    await ScanJobs.PaceAsync(_crawlerCts.Token);
                                 }
                             }
                         }
+                        catch (OperationCanceledException) when (_crawlerCts.Token.IsCancellationRequested) { break; }
                         catch (Exception ex) {
                             LastCrawlerErrors++;
                             AppLogger.Log($"[Crawler] ❌ Помилка: {ex.Message}");
@@ -725,10 +873,11 @@ namespace KMM.Harvester.SearchEngine
                     }
                     AppLogger.Log($"[Crawler] 🎉 Сканування TMDb завершено!");
                 }
-                catch (TaskCanceledException) { }
+                catch (OperationCanceledException) { }
                 finally {
                     LastCrawlerRun = DateTime.Now;
                     IsCrawlerRunning = false;
+                    job.Dispose();
                 }
             });
         }

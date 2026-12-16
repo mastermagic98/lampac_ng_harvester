@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using KMM.Harvester.Core;
@@ -15,6 +16,24 @@ namespace KMM.Harvester.SearchEngine
     public static class BruteForcer
     {
         private static readonly ConcurrentDictionary<string, DateTime> _deadSites = new ConcurrentDictionary<string, DateTime>();
+
+        /// <summary>
+        /// Підміна набору увімкнених сайтів лише для поточного async-потоку (тест одного сайту).
+        /// Раніше тест вимикав сайти в глобальному HarvesterConfig.Sites, і під час тесту пошуки користувачів
+        /// та фонові задачі нічого не знаходили й записували NOT_FOUND.
+        /// </summary>
+        public static readonly AsyncLocal<Dictionary<string, Dictionary<string, bool>>> SitesOverride = new AsyncLocal<Dictionary<string, Dictionary<string, bool>>>();
+
+        // Однакові пошуки, що вже йдуть (кілька користувачів відкрили одну картку) — чекаємо той самий результат.
+        private static readonly ConcurrentDictionary<string, Task<bool>> _inFlight = new ConcurrentDictionary<string, Task<bool>>();
+        private static SemaphoreSlim _liveSlots;
+        private static int _liveSlotsSize;
+
+        private static SemaphoreSlim LiveSlots() {
+            int n = Math.Max(1, ScanPolicy.Current.LiveParallelSearches);
+            if (_liveSlots == null || _liveSlotsSize != n) { _liveSlots = new SemaphoreSlim(n, n); _liveSlotsSize = n; }
+            return _liveSlots;
+        }
 
         public static void ResetDeadSites() {
             _deadSites.Clear();
@@ -46,6 +65,15 @@ namespace KMM.Harvester.SearchEngine
             return false;
         }
 
+        /// <summary>Фоновий пошук пропускає сайт, який зараз обмежив нам запити (429/Cloudflare).</summary>
+        private static bool IsCoolingDown(string domain) {
+            if (!ScanContext.IsBackground) return false;
+            string host = Uri.TryCreate(domain.StartsWith("http") ? domain : "https://" + domain, UriKind.Absolute, out var u) ? u.Host : domain;
+            if (!PoliteHandler.IsCoolingDown(host)) return false;
+            AppLogger.Log($"[BruteForcer] 🐢 Пропуск {host}: сайт обмежив запити, чекаємо.");
+            return true;
+        }
+
         private static void MarkDomainDead(string domain) {
             var until = DateTime.Now.AddHours(2);
             _deadSites[domain] = until;
@@ -68,15 +96,57 @@ namespace KMM.Harvester.SearchEngine
             return Regex.Replace(input, @"\s+(?:\d+|I{1,3}|IV|VI{1,3}|IX|X)$", "", RegexOptions.IgnoreCase).Trim();
         }
 
-        public static async Task<bool> SearchAsync(string title, string origTitle, int year, long tmdbId, bool isTv, string imdbId, string forceCategory = null, string targetBalancer = null)
+        public static Task<bool> SearchAsync(string title, string origTitle, int year, long tmdbId, bool isTv, string imdbId, string forceCategory = null, string targetBalancer = null)
+        {
+            // Тест сайту (з підміною набору сайтів) не об'єднуємо з іншими пошуками.
+            if (SitesOverride.Value != null || tmdbId <= 0)
+                return RunAsync(title, origTitle, year, tmdbId, isTv, imdbId, forceCategory, targetBalancer);
+
+            string key = $"{(isTv ? "tv" : "movie")}_{tmdbId}|{forceCategory}|{targetBalancer}";
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var existing = _inFlight.GetOrAdd(key, tcs.Task);
+            if (existing != tcs.Task) return existing;
+
+            return RunShared();
+
+            async Task<bool> RunShared() {
+                try {
+                    bool r = await RunAsync(title, origTitle, year, tmdbId, isTv, imdbId, forceCategory, targetBalancer);
+                    tcs.TrySetResult(r);
+                    return r;
+                } catch (Exception ex) {
+                    tcs.TrySetException(ex);
+                    throw;
+                } finally {
+                    _inFlight.TryRemove(key, out _);
+                }
+            }
+        }
+
+        private static async Task<bool> RunAsync(string title, string origTitle, int year, long tmdbId, bool isTv, string imdbId, string forceCategory, string targetBalancer)
+        {
+            // Пошуки користувачів: не більше live_parallel_searches одночасно, і фонові задачі поступаються їм.
+            bool live = !ScanContext.IsBackground;
+            SemaphoreSlim slots = null;
+            if (live) {
+                ScanJobs.LiveEnter();
+                slots = LiveSlots();
+                await slots.WaitAsync();
+            }
+            try {
+                return await SearchCoreAsync(title, origTitle, year, tmdbId, isTv, imdbId, forceCategory, targetBalancer);
+            } finally {
+                if (live) { slots.Release(); ScanJobs.LiveExit(); }
+            }
+        }
+
+        private static async Task<bool> SearchCoreAsync(string title, string origTitle, int year, long tmdbId, bool isTv, string imdbId, string forceCategory, string targetBalancer)
         {
             try {
-                var activeSites = HarvesterConfig.Sites;
+                var activeSites = SitesOverride.Value ?? HarvesterConfig.Sites;
                 if (activeSites.Count == 0 || activeSites.All(x => !x.Value.Any(v => v.Value))) return false;
 
-                var handler = new HttpClientHandler() { AutomaticDecompression = DecompressionMethods.All, UseCookies = true };
-                using var client = new HttpClient(handler);
-                client.Timeout = TimeSpan.FromSeconds(15);
+                using var client = ScanHttp.CreateClient(TimeSpan.FromSeconds(15));
 
                 client.DefaultRequestHeaders.Clear();
                 client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
@@ -89,9 +159,8 @@ namespace KMM.Harvester.SearchEngine
 
                 if (tmdbId > 0) {
                     try {
-                        using var tmdbClient = new HttpClient();
                         string tmdbUrl = $"https://api.themoviedb.org/3/{(isTv ? "tv" : "movie")}/{tmdbId}?api_key=4ef0d7355d9ffb5151e987764708ce96&language=uk-UA";
-                        var details = JObject.Parse(await tmdbClient.GetStringAsync(tmdbUrl));
+                        var details = JObject.Parse(await client.GetStringAsync(tmdbUrl));
 
                         if (details["adult"]?.Value<bool>() == true) {
                             AppLogger.Log($"[BruteForcer] 🚫 Блокування (Adult 18+): {title}");
@@ -213,6 +282,7 @@ namespace KMM.Harvester.SearchEngine
                             }
 
                             bool providerFound = false;
+                            bool attempted = false;
 
                             var activeSiteKeys = GetActiveSiteKeys(activeSites, providerName);
 
@@ -224,6 +294,8 @@ namespace KMM.Harvester.SearchEngine
 
                                 if (!string.IsNullOrEmpty(targetBalancer)) _deadSites.TryRemove(domain, out _);
                                 else if (IsDomainDead(domain)) continue;
+                                if (IsCoolingDown(domain)) continue;
+                                attempted = true;
 
                                 if (providerName == "VidLink" || providerName == "DTube")
                                 {
@@ -257,7 +329,9 @@ namespace KMM.Harvester.SearchEngine
                                 }
                             }
 
-                            if (!providerFound && (entry == null || !entry.Balancers.ContainsKey(providerName) || entry.Balancers[providerName] == "NOT_FOUND")) {
+                            if (!providerFound && !attempted) {
+                                // Усі сайти балансера зараз на паузі/недоступні — не пишемо NOT_FOUND, перевіримо пізніше.
+                            } else if (!providerFound && (entry == null || !entry.Balancers.ContainsKey(providerName) || entry.Balancers[providerName] == "NOT_FOUND")) {
                                 HarvesterDB.MarkNotFound(tmdbId, title, year, providerName, isTv);
                             } else {
                                 anyGlobalFound = true;
@@ -302,6 +376,7 @@ namespace KMM.Harvester.SearchEngine
                         }
 
                         bool providerFound = false;
+                        bool attempted = false;
 
                         foreach(var siteKey in activeSiteKeys) {
                             if (providerFound) break;
@@ -317,6 +392,8 @@ namespace KMM.Harvester.SearchEngine
 
                             if (!string.IsNullOrEmpty(targetBalancer)) _deadSites.TryRemove(domain, out _);
                             else if (IsDomainDead(domain)) continue;
+                            if (IsCoolingDown(domain)) continue;
+                            attempted = true;
 
                             async Task ExecuteExtractorAsync(string queryStr) {
                                 if (providerName.Equals("ASHDI", StringComparison.OrdinalIgnoreCase)) await ashdiExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
@@ -348,7 +425,9 @@ namespace KMM.Harvester.SearchEngine
                             catch (Exception) { MarkDomainDead(domain); }
                         }
 
-                        if (!providerFound) {
+                        if (!providerFound && !attempted) {
+                            // Усі сайти балансера зараз на паузі/недоступні — не пишемо NOT_FOUND, перевіримо пізніше.
+                        } else if (!providerFound) {
                             HarvesterDB.MarkNotFound(tmdbId, title, year, providerName, isTv);
                         } else {
                             anyGlobalFound = true;
