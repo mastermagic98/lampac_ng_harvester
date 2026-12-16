@@ -94,6 +94,8 @@ namespace KMM.Harvester.Extractors {
             }
 
             if (baseDomain.Contains("eneyida") && isImdbSearch) return false;
+            // uakino.com.ua знаходить за IMDb ID лише без префікса "tt" (аудит 16.12.2026)
+            if (isImdbSearch && baseDomain.Contains("uakino.com.ua") && searchStr.StartsWith("tt")) searchStr = searchStr.Substring(2);
 
             bool found = false;
 

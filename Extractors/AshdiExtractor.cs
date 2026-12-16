@@ -193,7 +193,9 @@ namespace KMM.Harvester.Extractors {
                 AppLogger.Log($"[ASHDI] ⚠️ Пряме посилання застаріло. Перехід до класичного пошуку...");
             }
 
-            if (isImdbSearch && !baseDomain.Contains("ukrflix") && !baseDomain.Contains("uatut") && !baseDomain.Contains("uaserials")) {
+            // Сайти, де пошук за IMDb ID підтверджено (аудит 16.12.2026)
+            string[] imdbCapable = { "ukrflix", "uatut", "uaserials.fm", "uaserials.my", "klonua", "uakino.eu", "lavakino", "uakino-hd" };
+            if (isImdbSearch && !imdbCapable.Any(d => baseDomain.Contains(d))) {
                 return false;
             }
 
@@ -452,10 +454,13 @@ namespace KMM.Harvester.Extractors {
 
                         var iframeMatches = Regex.Matches(safeHtml, @"(?:<iframe|<video|<div)[^>]+(?:src|data-src|data-iframe)=['""]([^'""]*(?:ashdi)[^'""]*)['""]", RegexOptions.IgnoreCase);
 
-                        if (iframeMatches.Count == 0 && baseDomain.Contains("ukrflix")) {
+                        if (iframeMatches.Count == 0) {
+                            // ukrflix / uaserials.fun: посилання в JSON-LD "embedUrl"; uakino.eu: у <textarea class="uakino-embed__source">
                             var embedMatch = Regex.Match(pageHtml, @"""embedUrl""\s*:\s*""([^""]+ashdi\.vip[^""]+)""");
+                            if (!embedMatch.Success) embedMatch = Regex.Match(pageHtml, @"<textarea[^>]*>\s*((?:https?:)?\/\/ashdi\.vip\/[^<\s]+)\s*<\/textarea>", RegexOptions.IgnoreCase);
                             if (embedMatch.Success) {
                                 string iframeUrl = embedMatch.Groups[1].Value.Replace("\\/", "/");
+                                if (iframeUrl.StartsWith("//")) iframeUrl = "https:" + iframeUrl;
                                 HarvesterDB.AddIframeUrl(tmdbId, "ASHDI", iframeUrl, isTv);
 
                                 if (await ExtractFromIframeAsync(iframeUrl, tmdbId, title, year, isTv)) {

@@ -155,6 +155,16 @@ namespace KMM.Harvester.Controllers
             return Json(balancers);
         }
 
+        private static void EnsureSites(Dictionary<string, Dictionary<string, bool>> sites, string balancer, params (string domain, bool enabled)[] defaults) {
+            if (!sites.TryGetValue(balancer, out var list) || list == null) {
+                list = new Dictionary<string, bool>();
+                sites[balancer] = list;
+            }
+            foreach (var d in defaults) {
+                if (!list.ContainsKey(d.domain)) list[d.domain] = d.enabled;
+            }
+        }
+
         private void EnsureDefaultBalancers(Dictionary<string, Dictionary<string, bool>> sites) {
             if (sites.ContainsKey("Uaserials")) sites.Remove("Uaserials");
             if (sites.ContainsKey("Vidsrcme")) sites.Remove("Vidsrcme");
@@ -174,53 +184,10 @@ namespace KMM.Harvester.Controllers
                 if (!uakinoSites.ContainsKey("allow_" + b)) uakinoSites["allow_" + b] = true;
             }
 
-            var tortugaSites = new Dictionary<string, bool>();
-            if (sites.ContainsKey("Tortuga")) {
-                bool uaserialsActive = sites["Tortuga"].ContainsKey("uaserials.com") ? sites["Tortuga"]["uaserials.com"] : true;
-                bool kinovezhaActive = sites["Tortuga"].ContainsKey("kinovezha.tv") ? sites["Tortuga"]["kinovezha.tv"] : true;
-                bool svitkinoActive = sites["Tortuga"].ContainsKey("svitkino.online") ? sites["Tortuga"]["svitkino.online"] : true;
-                tortugaSites.Add("uaserials.com", uaserialsActive);
-                tortugaSites.Add("kinovezha.tv", kinovezhaActive);
-                tortugaSites.Add("svitkino.online", svitkinoActive);
-            } else {
-                tortugaSites.Add("uaserials.com", true);
-                tortugaSites.Add("kinovezha.tv", true);
-                tortugaSites.Add("svitkino.online", true);
-            }
-            sites["Tortuga"] = tortugaSites;
-
-            var ashdiSites = new Dictionary<string, bool>();
-            if (sites.ContainsKey("ASHDI")) {
-                bool uaserialsFmActive = sites["ASHDI"].ContainsKey("uaserials.fm") ? sites["ASHDI"]["uaserials.fm"] : true;
-                bool ukrflixActive = sites["ASHDI"].ContainsKey("ukrflix.com") ? sites["ASHDI"]["ukrflix.com"] : false;
-                bool kinotronActive = sites["ASHDI"].ContainsKey("kinotron.tv") ? sites["ASHDI"]["kinotron.tv"] : false;
-                bool svitkinoAshdiActive = sites["ASHDI"].ContainsKey("svitkino.online") ? sites["ASHDI"]["svitkino.online"] : false;
-                ashdiSites.Add("uaserials.fm", uaserialsFmActive);
-                ashdiSites.Add("ukrflix.com", ukrflixActive);
-                ashdiSites.Add("kinotron.tv", kinotronActive);
-                ashdiSites.Add("svitkino.online", svitkinoAshdiActive);
-            } else {
-                ashdiSites.Add("uaserials.fm", true);
-                ashdiSites.Add("ukrflix.com", false);
-                ashdiSites.Add("kinotron.tv", false);
-                ashdiSites.Add("svitkino.online", false);
-            }
-            sites["ASHDI"] = ashdiSites;
-
-            var hdvbuaSites = new Dictionary<string, bool>();
-            if (sites.ContainsKey("Hdvbua")) {
-                bool uaserialsFmActive = sites["Hdvbua"].ContainsKey("uaserials.fm") ? sites["Hdvbua"]["uaserials.fm"] : true;
-                bool uaserialsMyActive = sites["Hdvbua"].ContainsKey("uaserials.my") ? sites["Hdvbua"]["uaserials.my"] : true;
-                bool eneyidaActive = sites["Hdvbua"].ContainsKey("eneyida.tv") ? sites["Hdvbua"]["eneyida.tv"] : true;
-                hdvbuaSites.Add("uaserials.fm", uaserialsFmActive);
-                hdvbuaSites.Add("uaserials.my", uaserialsMyActive);
-                hdvbuaSites.Add("eneyida.tv", eneyidaActive);
-            } else {
-                hdvbuaSites.Add("uaserials.fm", true);
-                hdvbuaSites.Add("uaserials.my", true);
-                hdvbuaSites.Add("eneyida.tv", true);
-            }
-            sites["Hdvbua"] = hdvbuaSites;
+            // Зберігаємо всі сайти, додані в конфіг (у т.ч. нові дефолти з HarvesterConfig), і лише доповнюємо базовий набір
+            EnsureSites(sites, "Tortuga", ("uaserials.com", true), ("kinovezha.tv", true), ("svitkino.online", true));
+            EnsureSites(sites, "ASHDI", ("uaserials.fm", true), ("ukrflix.com", false), ("kinotron.tv", false), ("svitkino.online", false));
+            EnsureSites(sites, "Hdvbua", ("uaserials.fm", true), ("uaserials.my", true), ("eneyida.tv", true));
 
             if (!sites.ContainsKey("Franko")) sites.Add("Franko", new Dictionary<string, bool> { { "franko.uacdn.online", true } });
             if (!sites.ContainsKey("CisSedici")) sites.Add("CisSedici", new Dictionary<string, bool> { { "cis-sedici.factorios.live", false } });

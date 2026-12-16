@@ -15,10 +15,11 @@ namespace KMM.Harvester.Core
                 if (!Directory.Exists("database/Harvester")) Directory.CreateDirectory("database/Harvester");
 
                 var defaultSites = new Dictionary<string, Dictionary<string, bool>> {
-                    { "Hdvbua", new Dictionary<string, bool> { {"uaserials.fm", true}, {"uaserials.my", true}, {"eneyida.tv", true} } },
+                    { "Hdvbua", new Dictionary<string, bool> { {"uaserials.fm", true}, {"uaserials.my", true}, {"eneyida.tv", true}, {"ua.movie", true}, {"uakino.com.ua", true} } },
                     { "Tortuga", new Dictionary<string, bool> { {"kinovezha.tv", true}, {"uaserials.com", true}, {"svitkino.online", true} } },
                     // uaserials.fm додано першим перед ukrflix.com для швидшого пошуку
-                    { "ASHDI", new Dictionary<string, bool> { {"uaserials.fm", true}, {"ukrflix.com", true}, {"kinotron.tv", true}, {"svitkino.online", false} } },
+                    // klonua/uakino.eu/lavakino.net/uakino-hd: підтверджено пошук за IMDb ID (аудит 16.12.2026); решта нових вимкнені, бо шукають лише за назвою
+                    { "ASHDI", new Dictionary<string, bool> { {"uaserials.fm", true}, {"ukrflix.com", true}, {"kinotron.tv", true}, {"svitkino.online", false}, {"klonua.com", true}, {"uakino.eu", true}, {"lavakino.net", true}, {"uakino-hd.com", true}, {"uaserials.vip", false}, {"uaserials.fun", false}, {"ekino.club", false} } },
                     { "UAflix", new Dictionary<string, bool> { {"uafix.net", true} } },
                     { "Uafilm", new Dictionary<string, bool> { {"uafilm.me", true} } },
                     { "Franko", new Dictionary<string, bool> { {"franko.uacdn.online", true} } },
