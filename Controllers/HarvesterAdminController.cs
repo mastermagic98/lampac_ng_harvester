@@ -73,21 +73,18 @@ namespace KMM.Harvester.Controllers
 
             AppLogger.Log($"[Test] ⏳ Старт перевірки для: {balancer} ({url})");
             await TestLock.WaitAsync();
-            var originalConfig = HarvesterConfig.Sites.ToDictionary(k => k.Key, v => v.Value.ToDictionary(k2 => k2.Key, v2 => v2.Value));
             try {
                 Load();
                 bool found = false;
 
-                foreach (var b in HarvesterConfig.Sites.Keys.ToList()) {
-                    foreach (var s in HarvesterConfig.Sites[b].Keys.ToList()) {
-                        HarvesterConfig.Sites[b][s] = false;
-                    }
+                // Лише один сайт увімкнено — але тільки для цього тесту (AsyncLocal), а не в глобальному конфігу,
+                // щоб пошуки користувачів і фонові задачі під час тесту працювали як звичайно.
+                var testSites = HarvesterConfig.Sites.ToDictionary(k => k.Key, v => v.Value.ToDictionary(k2 => k2.Key, v2 => false));
+                if (testSites.ContainsKey(balancer) && testSites[balancer].ContainsKey(url)) {
+                    testSites[balancer][url] = true;
+                    testSites[balancer]["enable_balancer"] = true;
                 }
-
-                if (HarvesterConfig.Sites.ContainsKey(balancer) && HarvesterConfig.Sites[balancer].ContainsKey(url)) {
-                    HarvesterConfig.Sites[balancer][url] = true;
-                    HarvesterConfig.Sites[balancer]["enable_balancer"] = true;
-                }
+                KMM.Harvester.SearchEngine.BruteForcer.SitesOverride.Value = testSites;
 
                 string cat = GetBalancerCategory(balancer);
                 string cleanUrl = url.Replace("https://", "").Replace("http://", "").TrimEnd('/');
@@ -127,7 +124,7 @@ namespace KMM.Harvester.Controllers
                 AppLogger.Log($"[Test] ❌ Помилка виконання тесту {url}: {ex.Message}");
                 return false;
             } finally {
-                HarvesterConfig.Sites = originalConfig;
+                KMM.Harvester.SearchEngine.BruteForcer.SitesOverride.Value = null;
                 TestLock.Release();
             }
         }
@@ -1053,6 +1050,8 @@ namespace KMM.Harvester.Controllers
                                     <p><span>Останній запуск:</span> <span style="color:var(--text)">{{ schedStats.lastSchedulerRun ? new Date(schedStats.lastSchedulerRun).toLocaleString('uk-UA') : 'Ще не запускався' }}</span></p>
                                     <p><span>Оновлено релізів:</span> <span class="text-ok">{{ schedStats.schedulerUpdatedCount }}</span></p>
                                     <p><span>Помилок:</span> <span :class="schedStats.schedulerErrors > 0 ? 'text-err' : 'text-ok'">{{ schedStats.schedulerErrors }}</span></p>
+                                    <p><span>Фонова задача зараз:</span> <span :class="schedStats.currentJob ? 'text-warn' : 'text-ok'">{{ schedStats.currentJob || 'немає' }}</span></p>
+                                    <p v-if="schedStats.cooldowns && Object.keys(schedStats.cooldowns).length > 0"><span>Сайти на паузі (обмежили запити):</span> <span class="text-warn">{{ Object.entries(schedStats.cooldowns).map(([h, t]) => h + ' до ' + new Date(t).toLocaleTimeString('uk-UA', {hour:'2-digit', minute:'2-digit'})).join(', ') }}</span></p>
 
                                     <div v-if="schedStats.schedulerErrorDetails && schedStats.schedulerErrorDetails.length > 0">
                                         <div style="font-size:12px; font-weight:600; margin-top:5px; color:var(--err);">Описи помилок:</div>
@@ -1852,8 +1851,8 @@ namespace KMM.Harvester.Controllers
                             async loadQueue() { let res = await fetch('/harvester/api/crawler/csv/queue'); this.queueData = Object.freeze(await res.json()); },
                             async loadSchedulerStats() { let res = await fetch('/harvester/api/scheduler/stats'); this.schedStats = await res.json(); },
 
-                            async updateAllDb() { fetch('/harvester/api/db/update/all_balancers', { method: 'POST' }); this.showUpdateModal = false; alert('Оновлення бази запущено у фоновому режимі! Це може зайняти певний час.'); },
-                            async updateSpecificBalancer() { let fd = new FormData(); fd.append('balancer', this.targetUpdateBalancer); fetch('/harvester/api/db/update/balancer', { method: 'POST', body: fd }); this.showUpdateModal = false; alert(`Оновлення ${this.targetUpdateBalancer} запущено у фоні!`); },
+                            async updateAllDb() { this.showUpdateModal = false; let r = await (await fetch('/harvester/api/db/update/all_balancers', { method: 'POST' })).json(); alert(r.success ? 'Оновлення бази запущено у фоновому режимі! Це може зайняти певний час.' : ('Не запущено. ' + (r.error || ''))); },
+                            async updateSpecificBalancer() { let fd = new FormData(); fd.append('balancer', this.targetUpdateBalancer); this.showUpdateModal = false; let r = await (await fetch('/harvester/api/db/update/balancer', { method: 'POST', body: fd })).json(); alert(r.success ? `Оновлення ${this.targetUpdateBalancer} запущено у фоні!` : ('Не запущено. ' + (r.error || ''))); },
                             async recalcEpisodes() { await fetch('/harvester/api/db/recalc_episodes', { method: 'POST' }); this.showUpdateModal = false; alert('Перерахунок успішно запущено у фоні! Перевірте логи.'); },
 
                             async deleteItem(key) { if(!confirm('Видалити весь запис?')) return; let fd = new FormData(); fd.append('dbKey', key); await fetch('/harvester/api/db/delete', { method: 'POST', body: fd }); this.loadDb(); },
@@ -2086,14 +2085,29 @@ namespace KMM.Harvester.Controllers
             return Json(new { success = true });
         }
 
+        // Масове оновлення можна зупинити тією ж кнопкою "Зупинити", що й обхід (api/crawler/stop).
+        private static CancellationTokenSource _bulkCts;
+        private static CancellationToken BulkUpdateToken() {
+            var cts = new CancellationTokenSource();
+            Interlocked.Exchange(ref _bulkCts, cts)?.Dispose();
+            return cts.Token;
+        }
+        public static void StopBulkUpdate() { try { _bulkCts?.Cancel(); } catch { } }
+
         [HttpPost("api/db/update/all_balancers")]
         public ActionResult UpdateAllBalancers() {
             if (!IsAuthorized()) return Unauthorized();
+            var job = ScanJobs.TryBegin("Масове оновлення всіх балансерів");
+            if (job == null) return Json(new { success = false, error = $"Зараз виконується: {ScanJobs.Current}" });
             AppLogger.Log("[Оновлення] Запущено масове оновлення всіх балансерів.");
+            var ct = BulkUpdateToken();
             Task.Run(async () => {
-                var entries = HarvesterDB.Cache.Values.ToList();
+              ScanContext.MarkBackground();
+              try {
+                var entries = HarvesterDB.Cache.Values.OrderBy(x => x.UpdatedAt).ToList();
                 int updated = 0;
                 foreach (var item in entries) {
+                    if (ct.IsCancellationRequested) break;
                     try {
                         bool isTv = item.Type == "TV";
                         var existingBalancers = item.Balancers.Where(b => b.Value != "NOT_FOUND").ToDictionary(k => k.Key, v => v.Value);
@@ -2111,10 +2125,12 @@ namespace KMM.Harvester.Controllers
                             HarvesterDB.SaveToFile();
                         }
                         if (found) updated++;
-                        await Task.Delay(3000);
-                    } catch { }
+                        await ScanJobs.PaceAsync(ct);
+                    } catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+                    catch { }
                 }
                 AppLogger.Log($"[Оновлення] Завершено. Оновлено релізів: {updated}");
+              } finally { job.Dispose(); }
             });
             return Json(new { success = true });
         }
@@ -2122,11 +2138,17 @@ namespace KMM.Harvester.Controllers
         [HttpPost("api/db/update/balancer")]
         public ActionResult UpdateSpecificBalancer([FromForm] string balancer) {
             if (!IsAuthorized()) return Unauthorized();
+            var job = ScanJobs.TryBegin($"Масове оновлення {balancer}");
+            if (job == null) return Json(new { success = false, error = $"Зараз виконується: {ScanJobs.Current}" });
             AppLogger.Log($"[Оновлення] Запущено масове оновлення для: {balancer}");
+            var ct = BulkUpdateToken();
             Task.Run(async () => {
-                var entries = HarvesterDB.Cache.Values.ToList();
+              ScanContext.MarkBackground();
+              try {
+                var entries = HarvesterDB.Cache.Values.OrderBy(x => x.UpdatedAt).ToList();
                 int updated = 0;
                 foreach (var item in entries) {
+                    if (ct.IsCancellationRequested) break;
                     try {
                         bool isTv = item.Type == "TV";
                         var existingBalancers = item.Balancers.Where(b => b.Value != "NOT_FOUND" && b.Key != balancer).ToDictionary(k => k.Key, v => v.Value);
@@ -2145,10 +2167,12 @@ namespace KMM.Harvester.Controllers
                             HarvesterDB.SaveToFile();
                             if (found) updated++;
                         }
-                        await Task.Delay(3000);
-                    } catch { }
+                        await ScanJobs.PaceAsync(ct);
+                    } catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+                    catch { }
                 }
                 AppLogger.Log($"[Оновлення] Завершено для {balancer}. Оновлено релізів: {updated}");
+              } finally { job.Dispose(); }
             });
             return Json(new { success = true });
         }
@@ -2379,6 +2403,9 @@ namespace KMM.Harvester.Controllers
                 crawlerErrorDetails = KMM.Harvester.SearchEngine.HarvesterScheduler.LastCrawlerErrorDetails,
                 isCrawlerRunning = KMM.Harvester.SearchEngine.HarvesterScheduler.IsCrawlerRunning,
                 queueCount = KMM.Harvester.SearchEngine.HarvesterScheduler.GetQueueCount(),
+                currentJob = ScanJobs.Current,
+                currentJobStartedAt = ScanJobs.StartedAt,
+                cooldowns = PoliteHandler.Cooldowns(),
 
                 lastBackupRun = HarvesterDB.GetLastBackupDate()
             });
@@ -2492,6 +2519,7 @@ namespace KMM.Harvester.Controllers
         public ActionResult StopCrawler() {
             if (!IsAuthorized()) return Unauthorized();
             KMM.Harvester.SearchEngine.HarvesterScheduler.StopCrawler();
+            StopBulkUpdate();
             return Json(new { success = true });
         }
 

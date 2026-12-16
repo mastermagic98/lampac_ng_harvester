@@ -61,7 +61,8 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
                 UseCookies = true,
                 CookieContainer = new CookieContainer()
             };
-            _client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+            // Через PoliteHandler: паузи між запитами до сайту і пауза після 429/Cloudflare, спільні з рештою модуля.
+            _client = new HttpClient(ScanHttp.Wrap(handler)) { Timeout = TimeSpan.FromSeconds(15) };
             _client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", UA);
             _client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
             _client.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Language", "uk,en;q=0.8");
