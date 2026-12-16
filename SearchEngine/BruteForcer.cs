@@ -52,6 +52,17 @@ namespace KMM.Harvester.SearchEngine
             AppLogger.Log($"[BruteForcer] 🛑 Сайт {domain} не відповідає. Блокування запитів до {until:HH:mm}");
         }
 
+        /// <summary>Увімкнені сайти балансера (ключі з config.json без службових ключів на кшталт enable_balancer).</summary>
+        private static List<string> GetActiveSiteKeys(Dictionary<string, Dictionary<string, bool>> activeSites, string providerName) {
+            var res = new List<string>();
+            if (activeSites.TryGetValue(providerName, out var sites)) {
+                foreach (var site in sites.Where(s => s.Value)) {
+                    if (HarvesterDomains.IsSiteKey(site.Key)) res.Add(site.Key);
+                }
+            }
+            return res;
+        }
+
         private static string RemoveSuffix(string input) {
             if (string.IsNullOrWhiteSpace(input)) return input;
             return Regex.Replace(input, @"\s+(?:\d+|I{1,3}|IV|VI{1,3}|IX|X)$", "", RegexOptions.IgnoreCase).Trim();
@@ -203,16 +214,13 @@ namespace KMM.Harvester.SearchEngine
 
                             bool providerFound = false;
 
-                            var activeDomains = new List<string>();
-                            if (activeSites.ContainsKey(providerName)) {
-                                foreach(var site in activeSites[providerName].Where(s => s.Value)) {
-                                    string domain = site.Key.StartsWith("http") ? site.Key : $"https://{site.Key}";
-                                    activeDomains.Add(domain.TrimEnd('/'));
-                                }
-                            }
+                            var activeSiteKeys = GetActiveSiteKeys(activeSites, providerName);
 
-                            foreach(var domain in activeDomains) {
+                            foreach(var siteKey in activeSiteKeys) {
                                 if (providerFound) break;
+
+                                string domain = await HarvesterDomains.ResolveAsync(siteKey, IsDomainDead, force: !string.IsNullOrEmpty(targetBalancer));
+                                if (string.IsNullOrEmpty(domain)) continue;
 
                                 if (!string.IsNullOrEmpty(targetBalancer)) _deadSites.TryRemove(domain, out _);
                                 else if (IsDomainDead(domain)) continue;
@@ -269,7 +277,10 @@ namespace KMM.Harvester.SearchEngine
                     var cisSediciExtractor = new CisSediciExtractor(client);
                     var moviesTapeExtractor = new MoviesTapeExtractor(client);
 
+                    // Лише балансери, для яких є екстрактор нижче: UAkinoTV (віртуальний) і службові ключі сюди не потрапляють.
+                    var worldExtractable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ASHDI", "Hdvbua", "Tortuga", "UAflix", "Franko", "CisSedici", "MoviesTape" };
                     var worldBalancers = activeSites.Where(b =>
+                        worldExtractable.Contains(b.Key) &&
                         b.Key != "Teleportal" && b.Key != "1plus1" && b.Key != "VidLink" && b.Key != "Liveam" && b.Key != "DTube" &&
                         b.Key != "Kodik" && b.Key != "Anixart" && b.Key != "AnimeLib" && b.Key != "Shikimori" &&
                         IsSiteActive(b.Key, activeSites)
@@ -280,13 +291,7 @@ namespace KMM.Harvester.SearchEngine
                     foreach (var providerName in worldBalancers) {
                         if (!string.IsNullOrEmpty(targetBalancer) && !providerName.Equals(targetBalancer, StringComparison.OrdinalIgnoreCase)) continue;
 
-                        var activeDomains = new List<string>();
-                        if (activeSites.ContainsKey(providerName)) {
-                            foreach(var site in activeSites[providerName].Where(s => s.Value)) {
-                                string domain = site.Key.StartsWith("http") ? site.Key : $"https://{site.Key}";
-                                activeDomains.Add(domain.TrimEnd('/'));
-                            }
-                        }
+                        var activeSiteKeys = GetActiveSiteKeys(activeSites, providerName);
 
                         var entry = HarvesterDB.GetEntry(tmdbId, isTv);
                         if (entry != null && entry.Balancers.ContainsKey(providerName)) {
@@ -298,15 +303,16 @@ namespace KMM.Harvester.SearchEngine
 
                         bool providerFound = false;
 
-                        foreach(var domain in activeDomains) {
+                        foreach(var siteKey in activeSiteKeys) {
                             if (providerFound) break;
 
                             if (tmdbIsUaLocal && forbiddenForUa.Contains(providerName)) {
-                                if (!domain.Contains("uaserials", StringComparison.OrdinalIgnoreCase)) {
+                                if (!siteKey.Contains("uaserials", StringComparison.OrdinalIgnoreCase)) {
                                     continue;
                                 }
                             }
 
+                            string domain = await HarvesterDomains.ResolveAsync(siteKey, IsDomainDead, force: !string.IsNullOrEmpty(targetBalancer));
                             if (string.IsNullOrEmpty(domain)) continue;
 
                             if (!string.IsNullOrEmpty(targetBalancer)) _deadSites.TryRemove(domain, out _);

@@ -35,7 +35,8 @@ namespace KMM.Harvester
         public void Loaded(InitspaceModel initspace)
         {
             EventListener.Accsdb += (ev) => {
-                if (ev.httpContext.Request.Path.Value != null && ev.httpContext.Request.Path.Value.Contains("/lite/kmm_uakino/count")) {
+                string path = ev.httpContext.Request.Path.Value;
+                if (path != null && (path.Contains("/lite/kmm_uakino/count") || path.Contains("/lite/kmm_uakino/next"))) {
                     ev.requestInfo.IsAnonymousRequest = true;
                     return true;
                 }

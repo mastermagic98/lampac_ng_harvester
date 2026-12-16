@@ -41,52 +41,132 @@ namespace KMM.Harvester.Core
         public static ConcurrentDictionary<string, MediaItem> Cache = new ConcurrentDictionary<string, MediaItem>();
         private static readonly object _fileLock = new object();
 
+        // true, якщо файл бази існує, але його не вдалося прочитати.
+        // Поки прапорець піднятий, SaveToFile НЕ перезаписує файли на диску,
+        // інакше порожній кеш затер би справжню базу.
+        private static volatile bool _loadFailed;
+
         public static void Load() {
             if (!Directory.Exists("database/Harvester")) Directory.CreateDirectory("database/Harvester");
-            Cache.Clear();
 
-            // Міграція зі старої загальної бази
-            if (File.Exists(oldDbPath)) {
-                AppLogger.Log("[DB] 🔄 Знайдено стару базу. Виконується міграція...");
-                LoadFile(oldDbPath);
-                SaveToFile();
-
-                string timeStamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-                string migratedPath = $"{oldDbPath}_{timeStamp}.migrated";
-                File.Move(oldDbPath, migratedPath);
-
-                AppLogger.Log("[DB] ✅ Міграція завершена! Базу розділено на фільми та серіали.");
-            } else {
-                LoadFile(movieDbPath);
-                LoadFile(tvDbPath);
-            }
-        }
-
-        private static void LoadFile(string path) {
-            if (File.Exists(path)) {
-                try {
-                    var json = File.ReadAllText(path);
-                    var dict = JsonConvert.DeserializeObject<ConcurrentDictionary<string, MediaItem>>(json);
-                    if (dict != null) {
-                        foreach (var kvp in dict) {
-                            // Очищення сміття від старого NetflixMirror
-                            kvp.Value.Balancers.TryRemove("NetflixMirror", out _);
-                            kvp.Value.IframeUrls.TryRemove("NetflixMirror", out _);
-                            Cache[kvp.Key] = kvp.Value;
-                        }
-                    }
-                } catch { }
-            }
-        }
-
-        public static void SaveToFile() {
             lock (_fileLock) {
-                var movies = Cache.Where(k => k.Value.Type == "Movie").ToDictionary(k => k.Key, v => v.Value);
-                var tvs = Cache.Where(k => k.Value.Type == "TV").ToDictionary(k => k.Key, v => v.Value);
+                // Міграція зі старої загальної бази
+                if (File.Exists(oldDbPath)) {
+                    AppLogger.Log("[DB] 🔄 Знайдено стару базу. Виконується міграція...");
+                    var old = ReadDbFile(oldDbPath);
+                    if (old == null) {
+                        AppLogger.Log("[DB] ❌ Стару базу не вдалося прочитати. Міграцію скасовано, файли не змінено.");
+                        _loadFailed = true;
+                        return;
+                    }
+                    ReplaceCache(old);
+                    _loadFailed = false;
+                    SaveToFileLocked(allowEmpty: true);
 
-                File.WriteAllText(movieDbPath, JsonConvert.SerializeObject(movies, Formatting.Indented));
-                File.WriteAllText(tvDbPath, JsonConvert.SerializeObject(tvs, Formatting.Indented));
+                    string timeStamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                    File.Move(oldDbPath, $"{oldDbPath}_{timeStamp}.migrated");
+                    AppLogger.Log("[DB] ✅ Міграція завершена! Базу розділено на фільми та серіали.");
+                    return;
+                }
+
+                var movies = ReadDbFile(movieDbPath);
+                var tvs = ReadDbFile(tvDbPath);
+
+                if (movies == null || tvs == null) {
+                    // Не чіпаємо кеш і блокуємо запис, щоб не затерти файл, який не прочитався.
+                    _loadFailed = true;
+                    AppLogger.Log("[DB] ❌ Не вдалося прочитати базу. Запис на диск заблоковано, щоб не втратити дані. Відновіть базу з резервної копії або перевірте файл.");
+                    return;
+                }
+
+                var merged = new System.Collections.Generic.Dictionary<string, MediaItem>(movies);
+                foreach (var kvp in tvs) merged[kvp.Key] = kvp.Value;
+                ReplaceCache(merged);
+                _loadFailed = false;
             }
+        }
+
+        // null — файл є, але він пошкоджений/не читається; порожній словник — файлу немає.
+        private static System.Collections.Generic.Dictionary<string, MediaItem> ReadDbFile(string path) {
+            var result = TryParse(path);
+            if (result != null) return result;
+
+            // Основний файл пошкоджений — пробуємо попередню версію (.bak).
+            string bak = path + ".bak";
+            if (File.Exists(path) && File.Exists(bak)) {
+                var fromBak = TryParse(bak);
+                if (fromBak != null) {
+                    AppLogger.Log($"[DB] ⚠️ Файл {Path.GetFileName(path)} пошкоджено, використано {Path.GetFileName(bak)}.");
+                    try { File.Copy(path, $"{path}.corrupt_{DateTime.Now:yyyyMMdd_HHmmss}", true); } catch { }
+                    return fromBak;
+                }
+            }
+            return null;
+        }
+
+        private static System.Collections.Generic.Dictionary<string, MediaItem> TryParse(string path) {
+            if (!File.Exists(path)) return new System.Collections.Generic.Dictionary<string, MediaItem>();
+            try {
+                var json = File.ReadAllText(path);
+                if (string.IsNullOrWhiteSpace(json)) {
+                    AppLogger.Log($"[DB] ❌ Файл {Path.GetFileName(path)} порожній (0 байт).");
+                    return null;
+                }
+                var dict = JsonConvert.DeserializeObject<System.Collections.Generic.Dictionary<string, MediaItem>>(json);
+                if (dict == null) return null;
+                foreach (var item in dict.Values) {
+                    if (item == null) continue;
+                    item.Balancers ??= new ConcurrentDictionary<string, string>();
+                    item.IframeUrls ??= new ConcurrentDictionary<string, string>();
+                    // Очищення сміття від старого NetflixMirror
+                    item.Balancers.TryRemove("NetflixMirror", out _);
+                    item.IframeUrls.TryRemove("NetflixMirror", out _);
+                    foreach (var vp in VirtualProviders) { item.Balancers.TryRemove(vp, out _); item.IframeUrls.TryRemove(vp, out _); }
+                }
+                return dict;
+            } catch (Exception ex) {
+                AppLogger.Log($"[DB] ❌ Помилка читання {Path.GetFileName(path)}: {ex.Message}");
+                return null;
+            }
+        }
+
+        // Замінює вміст кешу без проміжного "порожнього" стану.
+        private static void ReplaceCache(System.Collections.Generic.IDictionary<string, MediaItem> data) {
+            foreach (var kvp in data) if (kvp.Value != null) Cache[kvp.Key] = kvp.Value;
+            foreach (var key in Cache.Keys.ToList()) if (!data.ContainsKey(key)) Cache.TryRemove(key, out _);
+        }
+
+        public static void SaveToFile() => SaveToFile(allowEmpty: false);
+
+        private static void SaveToFile(bool allowEmpty) {
+            lock (_fileLock) SaveToFileLocked(allowEmpty);
+        }
+
+        private static void SaveToFileLocked(bool allowEmpty) {
+            if (_loadFailed) {
+                AppLogger.Log("[DB] ⛔ Запис пропущено: базу не вдалося прочитати під час завантаження.");
+                return;
+            }
+
+            var movies = Cache.Where(k => k.Value.Type == "Movie").ToDictionary(k => k.Key, v => v.Value);
+            var tvs = Cache.Where(k => k.Value.Type == "TV").ToDictionary(k => k.Key, v => v.Value);
+
+            WriteAtomic(movieDbPath, movies, allowEmpty);
+            WriteAtomic(tvDbPath, tvs, allowEmpty);
+        }
+
+        // Пишемо у .tmp і підміняємо файл одним кроком. Попередня версія лишається у .bak.
+        // Збій/перезапуск посеред запису більше не залишить обрізаний файл.
+        private static void WriteAtomic(string path, System.Collections.Generic.Dictionary<string, MediaItem> data, bool allowEmpty) {
+            if (data.Count == 0 && !allowEmpty && File.Exists(path) && new FileInfo(path).Length > 2) {
+                AppLogger.Log($"[DB] ⛔ Відмовлено перезаписати {Path.GetFileName(path)} порожніми даними.");
+                return;
+            }
+
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonConvert.SerializeObject(data, Formatting.Indented));
+            if (File.Exists(path)) File.Replace(tmp, path, path + ".bak", true);
+            else File.Move(tmp, path);
         }
 
         public static bool BackupDatabases() {
@@ -95,6 +175,10 @@ namespace KMM.Harvester.Core
                 string dateStr = DateTime.Now.ToString("yyyyMMdd_HHmmss");
 
                 lock (_fileLock) {
+                    if (_loadFailed || Cache.IsEmpty) {
+                        AppLogger.Log("[Backup] ⏭️ База порожня або не завантажена — копію не створено, щоб не витіснити старі.");
+                        return false;
+                    }
                     if (File.Exists(movieDbPath)) File.Copy(movieDbPath, Path.Combine(backupFolder, $"movies_{dateStr}.json"));
                     if (File.Exists(tvDbPath)) File.Copy(tvDbPath, Path.Combine(backupFolder, $"tv_{dateStr}.json"));
                 }
@@ -122,21 +206,21 @@ namespace KMM.Harvester.Core
                 if (movieFiles.Count == 0 && tvFiles.Count == 0) return false;
 
                 lock (_fileLock) {
-                    Cache.Clear();
-
+                    var restored = new System.Collections.Generic.Dictionary<string, MediaItem>();
                     if (movieFiles.Count > 0) {
-                        var json = File.ReadAllText(movieFiles.First());
-                        var dict = JsonConvert.DeserializeObject<ConcurrentDictionary<string, MediaItem>>(json);
-                        if (dict != null) foreach (var kvp in dict) Cache[kvp.Key] = kvp.Value;
-                        File.WriteAllText(movieDbPath, json);
+                        var dict = TryParse(movieFiles.First());
+                        if (dict == null) return false;
+                        foreach (var kvp in dict) restored[kvp.Key] = kvp.Value;
+                    }
+                    if (tvFiles.Count > 0) {
+                        var dict = TryParse(tvFiles.First());
+                        if (dict == null) return false;
+                        foreach (var kvp in dict) restored[kvp.Key] = kvp.Value;
                     }
 
-                    if (tvFiles.Count > 0) {
-                        var json = File.ReadAllText(tvFiles.First());
-                        var dict = JsonConvert.DeserializeObject<ConcurrentDictionary<string, MediaItem>>(json);
-                        if (dict != null) foreach (var kvp in dict) Cache[kvp.Key] = kvp.Value;
-                        File.WriteAllText(tvDbPath, json);
-                    }
+                    ReplaceCache(restored);
+                    _loadFailed = false;
+                    SaveToFileLocked(allowEmpty: true);
 
                     AppLogger.Log($"[Backup] 🔄 Базу успішно відновлено з останніх копій.");
                     return true;
@@ -154,12 +238,18 @@ namespace KMM.Harvester.Core
             return files.Max(f => File.GetCreationTime(f));
         }
 
+        // Не справжні джерела: UAkinoTV — віртуальний балансер (віддає вже знайдені), Uafilm — без екстрактора.
+        // У базу їх не пишемо, а наявні записи прибираємо при завантаженні.
+        private static readonly System.Collections.Generic.HashSet<string> VirtualProviders = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { "UAkinoTV", "Uafilm" };
+        public static bool IsVirtualProvider(string provider) => string.IsNullOrEmpty(provider) || VirtualProviders.Contains(provider);
+
         public static MediaItem GetEntry(long tmdb_id, bool isTv) {
             string key = $"{(isTv ? "tv" : "movie")}_{tmdb_id}";
             return Cache.TryGetValue(key, out var item) ? item : null;
         }
 
         public static void AddStream(long tmdb_id, string title, int year, string data, string provider, bool isTv) {
+            if (IsVirtualProvider(provider)) return;
             string key = $"{(isTv ? "tv" : "movie")}_{tmdb_id}";
             var item = Cache.GetOrAdd(key, k => new MediaItem { TmdbId = tmdb_id, Type = isTv ? "TV" : "Movie" });
 
@@ -190,6 +280,7 @@ namespace KMM.Harvester.Core
         }
 
         public static void AddIframeUrl(long tmdb_id, string provider, string iframeUrl, bool isTv) {
+            if (IsVirtualProvider(provider)) return;
             if (string.IsNullOrEmpty(iframeUrl)) return;
             string key = $"{(isTv ? "tv" : "movie")}_{tmdb_id}";
             var item = Cache.GetOrAdd(key, k => new MediaItem { TmdbId = tmdb_id, Type = isTv ? "TV" : "Movie" });
@@ -199,6 +290,7 @@ namespace KMM.Harvester.Core
         }
 
         public static void MarkNotFound(long tmdb_id, string title, int year, string provider, bool isTv) {
+            if (IsVirtualProvider(provider)) return;
             string key = $"{(isTv ? "tv" : "movie")}_{tmdb_id}";
             var item = Cache.GetOrAdd(key, k => new MediaItem { TmdbId = tmdb_id, Type = isTv ? "TV" : "Movie" });
 
@@ -211,6 +303,6 @@ namespace KMM.Harvester.Core
         }
 
         public static void Delete(string key) { if (Cache.TryRemove(key, out _)) SaveToFile(); }
-        public static void ClearAll() { Cache.Clear(); SaveToFile(); }
+        public static void ClearAll() { lock (_fileLock) { Cache.Clear(); SaveToFileLocked(allowEmpty: true); } }
     }
 }
