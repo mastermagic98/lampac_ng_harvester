@@ -13,6 +13,8 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
         public string ConfigKey;
         /// <summary>Чи можна просто додати сайт у config.json (балансер шукає на будь-якому DLE-сайті).</summary>
         public bool AcceptsNewSites;
+        /// <summary>Модуль бере цей плеєр напряму за IMDb/TMDB, без сайту (сайт додавати не треба).</summary>
+        public bool Direct;
         /// <summary>Частини адреси плеєра.</summary>
         public string[] Hosts;
     }
@@ -30,7 +32,7 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
             new BalancerFingerprint { Name = "Tortuga", ConfigKey = "Tortuga", AcceptsNewSites = true, Hosts = new[] { "tortuga.tw", "tortuga.wtf", "tortuga." } },
             new BalancerFingerprint { Name = "Hdvbua", ConfigKey = "Hdvbua", AcceptsNewSites = true, Hosts = new[] { "hdvbua." } },
             // Є екстрактор, але він прив'язаний до одного сайту.
-            new BalancerFingerprint { Name = "Franko", ConfigKey = "Franko", Hosts = new[] { "franko.uacdn", "uacdn.online" } },
+            new BalancerFingerprint { Name = "Franko", ConfigKey = "Franko", Direct = true, Hosts = new[] { "franko.uacdn", "uacdn.online" } },
             new BalancerFingerprint { Name = "UAflix (vod)", ConfigKey = "UAflix", Hosts = new[] { "uafix.net/vod", "zetvideo." } },
             new BalancerFingerprint { Name = "MoviesTape", ConfigKey = "MoviesTape", Hosts = new[] { "moviestape." } },
             // Без екстрактора.

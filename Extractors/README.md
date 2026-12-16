@@ -63,3 +63,16 @@ namespace KMM.Harvester.Extractors.Ashdi.Sites
 
 Імена класів сайтів мають бути унікальні в межах папки балансера: однакові імена
 в різних балансерах (`Ashdi.Sites.UaSerials` і `Tortuga.Sites.UaSerials`) — нормально.
+
+## Пошук нових сайтів (вкладка «Пошук джерел»)
+
+Код у `SearchEngine/SourceFinder/`:
+
+- `SiteProbe.cs` перевіряє сайт: мова, рушій (DLE/WordPress), які способи пошуку знаходять фільм
+  (IMDb, TMDB, назва, оригінальна назва, рік на сторінці), який балансер у плеєрі і чи плеєр віддає потік.
+- `BalancerFingerprints.cs` — за якими адресами плеєра впізнається балансер. Коли з'являється новий
+  екстрактор, допишіть його сюди з `ConfigKey` (і `AcceptsNewSites = true`, якщо він працює на будь-якому
+  DLE-сайті), щоб пошук пропонував кнопку «Додати».
+- `WebDiscovery.cs` — вебпошук (Brave Search API за ключем і/або DuckDuckGo) і перевірка знайдених сайтів.
+
+Результати: `database/Harvester/source_finder.json`, налаштування: `database/Harvester/finder.json`.

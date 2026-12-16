@@ -75,11 +75,11 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
         /// <summary>Адмін приховав рядок.</summary>
         public bool Dismissed { get; set; }
 
-        [JsonIgnore]
+        [JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
         public bool AnySearch => SearchByImdb || SearchByTmdb || SearchByTitle || SearchByOrigTitle;
 
         /// <summary>Балансери з екстрактором, у які можна додати сайт.</summary>
-        [JsonIgnore]
+        [JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
         public IEnumerable<string> AddableTo => Players
             .Where(p => !string.IsNullOrEmpty(p.ConfigKey) && BalancerFingerprints.All.Any(f => f.ConfigKey == p.ConfigKey && f.AcceptsNewSites))
             .Select(p => p.ConfigKey).Distinct().Where(k => !AlreadyIn.Contains(k));

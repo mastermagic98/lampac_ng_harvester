@@ -523,16 +523,25 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
             } else if (addable.Count > 0 && _c.AnySearch) {
                 _c.Status = "can_add";
                 _c.Note = "Можна додати в: " + string.Join(", ", addable) + (_c.AlreadyIn.Count > 0 ? $" (уже є в: {string.Join(", ", _c.AlreadyIn)})" : "");
-            } else if (_c.AlreadyIn.Count > 0 && _c.Players.All(p => p.ConfigKey == null || _c.AlreadyIn.Contains(p.ConfigKey))) {
+            } else if (_c.Players.All(p => IsCovered(p))) {
                 _c.Status = "known";
-                _c.Note = "Уже є в: " + string.Join(", ", _c.AlreadyIn);
+                var parts = new List<string>();
+                if (_c.AlreadyIn.Count > 0) parts.Add("Уже є в: " + string.Join(", ", _c.AlreadyIn));
+                var direct = _c.Players.Where(p => IsDirect(p)).Select(p => p.Balancer).Distinct().ToList();
+                if (direct.Count > 0) parts.Add($"Плеєр {string.Join(", ", direct)} модуль бере напряму за ID, сайт додавати не треба");
+                _c.Note = string.Join(". ", parts);
             } else {
                 _c.Status = "needs_extractor";
-                var unknown = _c.Players.Where(p => p.ConfigKey == null || !BalancerFingerprints.All.Any(f => f.ConfigKey == p.ConfigKey && f.AcceptsNewSites))
+                var unknown = _c.Players.Where(p => !IsCovered(p))
                     .Select(p => p.Balancer == "Невідомий" ? p.Host : p.Balancer).Distinct();
                 _c.Note = "Потрібен екстрактор: " + string.Join(", ", unknown);
             }
         }
+
+        private static bool IsDirect(FoundPlayer p) => BalancerFingerprints.All.Any(f => f.ConfigKey != null && f.ConfigKey == p.ConfigKey && f.Direct);
+
+        /// <summary>Плеєр уже покриває модуль: сайт є в балансері або балансер береться напряму.</summary>
+        private bool IsCovered(FoundPlayer p) => IsDirect(p) || (p.ConfigKey != null && _c.AlreadyIn.Contains(p.ConfigKey));
 
         // ---------------- HTTP ----------------
 
