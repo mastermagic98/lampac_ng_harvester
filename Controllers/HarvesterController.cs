@@ -33,17 +33,34 @@ namespace KMM.Harvester.Controllers
         private static readonly ConcurrentDictionary<string, string> _uakinoState = new ConcurrentDictionary<string, string>();
         private static readonly HttpClient _proxyClient = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = true, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(25) };
 
-        private bool HasAllowedBalancers(MediaItem entry, Dictionary<string, bool> uakinoCfg) {
-            if (entry == null) return false;
-            return entry.Balancers.Any(b => {
-                if (b.Key.Equals("UAkinoTV", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(b.Value)) return false;
-                string v = b.Value.Trim(); if (v == "NOT_FOUND" || v == "[]" || v == "{}") return false;
-                var bCfgKey = HarvesterConfig.Sites.Keys.FirstOrDefault(k => k.Equals(b.Key, StringComparison.OrdinalIgnoreCase));
-                if (bCfgKey != null && HarvesterConfig.Sites[bCfgKey].TryGetValue("enable_balancer", out bool en) && !en) return false;
-                var allowKey = uakinoCfg.Keys.FirstOrDefault(k => k.Equals("allow_" + b.Key, StringComparison.OrdinalIgnoreCase));
-                if (allowKey != null && !uakinoCfg[allowKey]) return false;
-                return true;
-            });
+        private bool HasAllowedBalancers(MediaItem entry, Dictionary<string, bool> uakinoCfg) => GetAvailableBalancers(entry, uakinoCfg).Count > 0;
+
+        // Балансери, які віртуальне джерело kmm_uakino може віддати для цього запису (стабільний порядок).
+        private static List<string> GetAvailableBalancers(MediaItem entry, Dictionary<string, bool> uakinoCfg) {
+            var list = new List<string>();
+            if (entry == null) return list;
+            foreach (var bal in entry.Balancers) {
+                if (HarvesterDB.IsVirtualProvider(bal.Key) || string.IsNullOrWhiteSpace(bal.Value)) continue;
+                string v = bal.Value.Trim(); if (v == "NOT_FOUND" || v == "[]" || v == "{}") continue;
+                var bCfgKey = HarvesterConfig.Sites.Keys.FirstOrDefault(k => k.Equals(bal.Key, StringComparison.OrdinalIgnoreCase));
+                if (bCfgKey != null && HarvesterConfig.Sites[bCfgKey].TryGetValue("enable_balancer", out bool en) && !en) continue;
+                var allowKey = uakinoCfg.Keys.FirstOrDefault(k => k.Equals("allow_" + bal.Key, StringComparison.OrdinalIgnoreCase));
+                if (allowKey != null && !uakinoCfg[allowKey]) continue;
+                list.Add(bal.Key);
+            }
+            return list.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static Dictionary<string, bool> UakinoConfig() => HarvesterConfig.Sites.ContainsKey("UAkinoTV") ? HarvesterConfig.Sites["UAkinoTV"] : new Dictionary<string, bool>();
+
+        // Переводить kmm_uakino для цієї картки на наступний знайдений балансер; повертає його назву.
+        private static string AdvanceUakino(long id, bool isTv, List<string> available) {
+            if (available.Count == 0) return null;
+            string cycleKey = $"{id}_{isTv}";
+            int cur = _uakinoState.TryGetValue(cycleKey, out string last) ? available.FindIndex(x => x.Equals(last, StringComparison.OrdinalIgnoreCase)) : -1;
+            string next = available[(cur + 1) % available.Count];
+            _uakinoState[cycleKey] = next;
+            return next;
         }
 
         private string HtmlEncode(string text) { return string.IsNullOrEmpty(text) ? text : text.Replace("&", "&amp;").Replace("\"", "&quot;").Replace("'", "&#39;").Replace("<", "&lt;").Replace(">", "&gt;"); }
@@ -270,26 +287,29 @@ namespace KMM.Harvester.Controllers
         {
             bool isTv = serial > 0;
             var entry = HarvesterDB.GetEntry(id, isTv);
-            var uakinoCfg = HarvesterConfig.Sites.ContainsKey("UAkinoTV") ? HarvesterConfig.Sites["UAkinoTV"] : new Dictionary<string, bool>();
+            var uakinoCfg = UakinoConfig();
 
             if (!HasAllowedBalancers(entry, uakinoCfg)) {
                 var searchTask = KMM.Harvester.SearchEngine.BruteForcer.SearchAsync(title ?? original_title, original_title, year, id, isTv, imdb_id, null, null);
                 if (await Task.WhenAny(searchTask, Task.Delay(2500)) == searchTask) { }
                 entry = HarvesterDB.GetEntry(id, isTv);
             }
-            int c = 0;
-            if (entry != null) {
-                c = entry.Balancers.Count(b => {
-                    if (b.Key.Equals("UAkinoTV", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(b.Value)) return false;
-                    string v = b.Value.Trim(); if (v == "NOT_FOUND" || v == "[]" || v == "{}") return false;
-                    var bCfgKey = HarvesterConfig.Sites.Keys.FirstOrDefault(k => k.Equals(b.Key, StringComparison.OrdinalIgnoreCase));
-                    if (bCfgKey != null && HarvesterConfig.Sites[bCfgKey].TryGetValue("enable_balancer", out bool en) && !en) return false;
-                    var allowKey = uakinoCfg.Keys.FirstOrDefault(k => k.Equals("allow_" + b.Key, StringComparison.OrdinalIgnoreCase));
-                    if (allowKey != null && !uakinoCfg[allowKey]) return false;
-                    return true;
-                });
-            }
-            return Json(new { count = c });
+            var available = GetAvailableBalancers(entry, uakinoCfg);
+            string current = _uakinoState.TryGetValue($"{id}_{isTv}", out string cur) && available.Any(x => x.Equals(cur, StringComparison.OrdinalIgnoreCase)) ? cur : available.FirstOrDefault();
+            int c = available.Count;
+            return Json(new { count = c, current, index = current == null ? 0 : available.FindIndex(x => x.Equals(current, StringComparison.OrdinalIgnoreCase)) + 1 });
+        }
+
+        // Кнопка «Оновити» клієнтського плагіна: спершу цей запит, потім перезапуск онлайн-компонента.
+        [HttpGet]
+        [Route("lite/kmm_uakino/next")]
+        public ActionResult NextUakino(long id, int serial)
+        {
+            bool isTv = serial > 0;
+            HarvesterConfig.Load();
+            var available = GetAvailableBalancers(HarvesterDB.GetEntry(id, isTv), UakinoConfig());
+            string next = AdvanceUakino(id, isTv, available);
+            return Json(new { count = available.Count, current = next, index = next == null ? 0 : available.IndexOf(next) + 1 });
         }
 
         [HttpGet]
@@ -320,40 +340,29 @@ namespace KMM.Harvester.Controllers
 
                 if (isUakinoAggregator) {
                     var entryAg = HarvesterDB.GetEntry(id, isTv);
-                    var uakinoCfg = HarvesterConfig.Sites.ContainsKey("UAkinoTV") ? HarvesterConfig.Sites["UAkinoTV"] : new Dictionary<string, bool>();
+                    var uakinoCfg = UakinoConfig();
 
                     if (!HasAllowedBalancers(entryAg, uakinoCfg)) {
                         await KMM.Harvester.SearchEngine.BruteForcer.SearchAsync(searchTitle, original_title, year, id, isTv, imdb_id, null, null);
                         entryAg = HarvesterDB.GetEntry(id, isTv);
                     }
 
-                    var availableBalancers = new List<string>();
-                    if (entryAg != null) {
-                        foreach(var bal in entryAg.Balancers) {
-                            if (bal.Key.Equals("UAkinoTV", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(bal.Value)) continue;
-                            string v = bal.Value.Trim(); if (v == "NOT_FOUND" || v == "[]" || v == "{}") continue;
-                            string pName = bal.Key; bool allowed = true;
-                            var bCfgKey = HarvesterConfig.Sites.Keys.FirstOrDefault(k => k.Equals(pName, StringComparison.OrdinalIgnoreCase));
-                            if (bCfgKey != null && HarvesterConfig.Sites[bCfgKey].TryGetValue("enable_balancer", out bool en) && !en) allowed = false;
-                            var allowKey = uakinoCfg.Keys.FirstOrDefault(k => k.Equals("allow_" + pName, StringComparison.OrdinalIgnoreCase));
-                            if (allowKey != null && !uakinoCfg[allowKey]) allowed = false;
-                            if (allowed) availableBalancers.Add(pName);
-                        }
-                    }
-
+                    var availableBalancers = GetAvailableBalancers(entryAg, uakinoCfg);
                     if (availableBalancers.Count == 0) return Content("", "text/html; charset=utf-8");
 
-                    // Стабільний порядок, щоб номер джерела і "наступне" не стрибали між запитами.
-                    availableBalancers = availableBalancers.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
                     string cycleKey = $"{id}_{isTv}";
                     string prov = Request.Query["prov"].ToString();
                     bool isRootRequest = s == -1 && e == -1 && string.IsNullOrEmpty(t) && string.IsNullOrEmpty(href);
+                    // Запасний шлях для кнопки «Оновити»: кореневий запит з update=true (або kmm_next=1) без prov — наступне джерело.
+                    if (isRootRequest && string.IsNullOrEmpty(prov) && (Request.Query["update"] == "true" || Request.Query["kmm_next"] == "1"))
+                        AdvanceUakino(id, isTv, availableBalancers);
+
                     int startIdx = 0;
                     string wanted = !string.IsNullOrEmpty(prov) ? prov : (_uakinoState.TryGetValue(cycleKey, out string lastProv) ? lastProv : null);
                     if (!string.IsNullOrEmpty(wanted)) { int wi = availableBalancers.FindIndex(x => x.Equals(wanted, StringComparison.OrdinalIgnoreCase)); if (wi >= 0) startIdx = wi; }
 
                     // Сезони/серії/озвучки несуть prov у посиланні: віддаємо саме той балансер, без перебору.
-                    // Корінь і "Змінити джерело": якщо обраний балансер нічого не віддав, пробуємо наступні.
+                    // Кореневий запит: якщо обраний балансер нічого не віддав, пробуємо наступні.
                     bool pinned = !isRootRequest && !string.IsNullOrEmpty(prov);
                     int attempts = pinned ? 1 : availableBalancers.Count;
                     for (int k = 0; k < attempts; k++) {
@@ -364,16 +373,8 @@ namespace KMM.Harvester.Controllers
                         if (!(res is ContentResult cr) || string.IsNullOrWhiteSpace(cr.Content)) continue;
                         if (!rjson && !cr.Content.Contains("videos__item")) continue;
                         if (!pinned) _uakinoState[cycleKey] = candidate;
-                        if (rjson || availableBalancers.Count < 2) return res;
-
-                        // Кнопка перемикання йде як videos__button (фільтр "Переклад"), а не videos__item:
-                        // плагін Lampac сприймає videos__item з method=link як сезон і сам переходить за ним.
-                        string next = availableBalancers[(ci + 1) % availableBalancers.Count];
-                        string switchUrl = host + $"/lite/kmm_{source}?id={id}&title={Uri.EscapeDataString(searchTitle ?? "")}&original_title={Uri.EscapeDataString(original_title ?? "")}&year={year}&serial={serial}&imdb_id={imdb_id}&update=true&prov={Uri.EscapeDataString(next)}&rnd={DateTime.Now.Ticks}";
-                        string switchTitle = $"🔄 Джерело {ci + 1}/{availableBalancers.Count}: {candidate} → {next}";
-                        string switchJson = JsonAttributeEncode(new JObject { ["title"] = switchTitle, ["method"] = "link", ["url"] = switchUrl }.ToString(Newtonsoft.Json.Formatting.None));
-                        string switchHtml = $"<div class=\"videos__button selector\" data-json='{switchJson}'>{HtmlEncode(switchTitle)}</div>";
-                        return Content(switchHtml + cr.Content, "text/html; charset=utf-8");
+                        // Окремого рядка «Джерело N/M» більше немає: перемикання — кнопкою «Оновити» плагіна.
+                        return res;
                     }
                     return Content("", "text/html; charset=utf-8");
                 }

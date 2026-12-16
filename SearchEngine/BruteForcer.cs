@@ -277,7 +277,10 @@ namespace KMM.Harvester.SearchEngine
                     var cisSediciExtractor = new CisSediciExtractor(client);
                     var moviesTapeExtractor = new MoviesTapeExtractor(client);
 
+                    // Лише балансери, для яких є екстрактор нижче: UAkinoTV (віртуальний) і службові ключі сюди не потрапляють.
+                    var worldExtractable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ASHDI", "Hdvbua", "Tortuga", "UAflix", "Franko", "CisSedici", "MoviesTape" };
                     var worldBalancers = activeSites.Where(b =>
+                        worldExtractable.Contains(b.Key) &&
                         b.Key != "Teleportal" && b.Key != "1plus1" && b.Key != "VidLink" && b.Key != "Liveam" && b.Key != "DTube" &&
                         b.Key != "Kodik" && b.Key != "Anixart" && b.Key != "AnimeLib" && b.Key != "Shikimori" &&
                         IsSiteActive(b.Key, activeSites)

@@ -121,6 +121,7 @@ namespace KMM.Harvester.Core
                     // Очищення сміття від старого NetflixMirror
                     item.Balancers.TryRemove("NetflixMirror", out _);
                     item.IframeUrls.TryRemove("NetflixMirror", out _);
+                    foreach (var vp in VirtualProviders) { item.Balancers.TryRemove(vp, out _); item.IframeUrls.TryRemove(vp, out _); }
                 }
                 return dict;
             } catch (Exception ex) {
@@ -237,12 +238,18 @@ namespace KMM.Harvester.Core
             return files.Max(f => File.GetCreationTime(f));
         }
 
+        // Не справжні джерела: UAkinoTV — віртуальний балансер (віддає вже знайдені), Uafilm — без екстрактора.
+        // У базу їх не пишемо, а наявні записи прибираємо при завантаженні.
+        private static readonly System.Collections.Generic.HashSet<string> VirtualProviders = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { "UAkinoTV", "Uafilm" };
+        public static bool IsVirtualProvider(string provider) => string.IsNullOrEmpty(provider) || VirtualProviders.Contains(provider);
+
         public static MediaItem GetEntry(long tmdb_id, bool isTv) {
             string key = $"{(isTv ? "tv" : "movie")}_{tmdb_id}";
             return Cache.TryGetValue(key, out var item) ? item : null;
         }
 
         public static void AddStream(long tmdb_id, string title, int year, string data, string provider, bool isTv) {
+            if (IsVirtualProvider(provider)) return;
             string key = $"{(isTv ? "tv" : "movie")}_{tmdb_id}";
             var item = Cache.GetOrAdd(key, k => new MediaItem { TmdbId = tmdb_id, Type = isTv ? "TV" : "Movie" });
 
@@ -273,6 +280,7 @@ namespace KMM.Harvester.Core
         }
 
         public static void AddIframeUrl(long tmdb_id, string provider, string iframeUrl, bool isTv) {
+            if (IsVirtualProvider(provider)) return;
             if (string.IsNullOrEmpty(iframeUrl)) return;
             string key = $"{(isTv ? "tv" : "movie")}_{tmdb_id}";
             var item = Cache.GetOrAdd(key, k => new MediaItem { TmdbId = tmdb_id, Type = isTv ? "TV" : "Movie" });
@@ -282,6 +290,7 @@ namespace KMM.Harvester.Core
         }
 
         public static void MarkNotFound(long tmdb_id, string title, int year, string provider, bool isTv) {
+            if (IsVirtualProvider(provider)) return;
             string key = $"{(isTv ? "tv" : "movie")}_{tmdb_id}";
             var item = Cache.GetOrAdd(key, k => new MediaItem { TmdbId = tmdb_id, Type = isTv ? "TV" : "Movie" });
 

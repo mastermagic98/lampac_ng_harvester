@@ -24,7 +24,6 @@ namespace KMM.Harvester.Core
                     { "Tortuga", SiteRegistry<TortugaSite>.DefaultDomains() },
                     { "ASHDI", SiteRegistry<AshdiSite>.DefaultDomains() },
                     { "UAflix", new Dictionary<string, bool> { {"uafix.net", true} } },
-                    { "Uafilm", new Dictionary<string, bool> { {"uafilm.me", true} } },
                     { "Franko", new Dictionary<string, bool> { {"franko.uacdn.online", true} } },
                     { "CisSedici", new Dictionary<string, bool> { {"cis-sedici.factorios.live", false} } },
                     { "MoviesTape", new Dictionary<string, bool> { {"moviestape.lat", false} } },
@@ -46,6 +45,7 @@ namespace KMM.Harvester.Core
                             loaded.Remove("primesrc");
                             loaded.Remove("Vsembed");
                             loaded.Remove("NetflixMirror");
+                            loaded.Remove("Uafilm"); // екстрактора немає — лише записував NOT_FOUND у базу
 
                             if (loaded.ContainsKey("Tortuga") && loaded["Tortuga"].ContainsKey("tortuga.tw")) {
                                 loaded["Tortuga"].Remove("tortuga.tw");
