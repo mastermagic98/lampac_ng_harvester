@@ -724,6 +724,36 @@ namespace KMM.Harvester.Controllers
                             </div>
 
                             <div class="settings-group" style="padding-bottom:10px;">
+                                <h3><i class="fa-solid fa-rotate" style="margin-right:8px;"></i> Синхронізація з kinobazaua.com</h3>
+                                <p style="color:var(--text-muted); font-size:var(--text-sm); margin-bottom:12px;">Тайтли з українською доріжкою зі списків Кінобази (дубляж, Netflix з укр. аудіо, кінопрокат) зіставляються з TMDb і додаються в чергу нижче. Оновлення — раз на добу автоматично. Тайтли, які ще не вийшли, додаються в чергу після дати релізу. Налаштування: <code>database/Harvester/kinobaza_sync_config.json</code>.</p>
+                                <div v-if="kbStats" style="display:flex; gap:18px; flex-wrap:wrap; font-size:13px; margin-bottom:12px;">
+                                    <span>Тайтлів: <strong>{{ kbStats.total || 0 }}</strong></span>
+                                    <span>З укр. аудіо: <strong>{{ kbStats.withUaAudio || 0 }}</strong></span>
+                                    <span>Зіставлено з TMDb: <strong class="text-ok">{{ kbStats.matched || 0 }}</strong></span>
+                                    <span>Не знайдено в TMDb: <strong :class="kbStats.unmatched > 0 ? 'text-err' : ''">{{ kbStats.unmatched || 0 }}</strong></span>
+                                    <span>Чекають релізу: <strong>{{ kbStats.waitingRelease || 0 }}</strong></span>
+                                    <span>Передано в чергу: <strong>{{ kbStats.enqueued || 0 }}</strong></span>
+                                    <span>Останнє оновлення: <strong>{{ kbStats.lastRun ? new Date(kbStats.lastRun).toLocaleString('uk-UA') : 'ще не було' }}</strong></span>
+                                </div>
+                                <div v-if="kbStats && kbStats.isRunning" style="font-size:13px; color:var(--warn); margin-bottom:10px;">
+                                    <i class="fa-solid fa-spinner fa-spin"></i>
+                                    {{ kbStats.phase === 'lists' ? 'Читаю списки Кінобази' : (kbStats.phase === 'tmdb' ? 'Зіставляю з TMDb' : 'Додаю в чергу') }}: {{ kbStats.pagesDone || 0 }} / {{ kbStats.pagesTotal || 0 }}
+                                </div>
+                                <div v-if="kbStats && !kbStats.isRunning && kbStats.lastFinished" style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">
+                                    Останній запуск: нових {{ kbStats.lastNewTitles || 0 }}, зіставлено {{ kbStats.lastMatched || 0 }}, не знайдено {{ kbStats.lastUnmatched || 0 }}, додано в чергу {{ kbStats.lastEnqueued || 0 }}<span v-if="kbStats.lastError" class="text-err"> · {{ kbStats.lastError }}</span>
+                                </div>
+                                <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                                    <button class="btn btn-blue" @click="runKinobaza(false)" :disabled="kbStats && kbStats.isRunning" style="width:200px;"><i class="fa-solid fa-rotate" style="margin-right:4px;"></i> Оновити зараз</button>
+                                    <button class="btn btn-success" @click="runKinobaza(true)" :disabled="kbStats && kbStats.isRunning" style="width:200px;" title="Пройти всі сторінки списків (≈160 запитів до сайту з паузою 4 с, ~15 хв, плюс зіставлення з TMDb)"><i class="fa-solid fa-download" style="margin-right:4px;"></i> Повний імпорт</button>
+                                    <button class="btn btn-danger" @click="stopKinobaza" :disabled="!kbStats || !kbStats.isRunning" style="width:130px;"><i class="fa-solid fa-stop" style="margin-right:4px;"></i> Зупинити</button>
+                                </div>
+                                <details v-if="kbStats && kbStats.unmatchedList && kbStats.unmatchedList.length" style="margin-top:12px; font-size:12px;">
+                                    <summary style="cursor:pointer; color:var(--text-muted);">Не знайдені в TMDb ({{ kbStats.unmatched || 0 }}) — повторна спроба через 7 днів</summary>
+                                    <ul class="updated-list" style="max-height:160px; margin-top:6px;"><li v-for="u in kbStats.unmatchedList" :key="u.slug"><a :href="'https://kinobazaua.com/titles/' + u.slug" target="_blank" rel="noopener">{{ u.titleUa }}</a> / {{ u.titleEn }} ({{ u.year }}{{ u.isTv ? ', серіал' : '' }})</li></ul>
+                                </details>
+                            </div>
+
+                            <div class="settings-group" style="padding-bottom:10px;">
                                 <h3><i class="fa-solid fa-file-csv" style="margin-right:8px;"></i> Завантаження CSV (Kinobaza)</h3>
                                 <p style="color:var(--text-muted); font-size:var(--text-sm); margin-bottom:15px;">Імпорт бази з CSV файлу. Файл має містити колонки: <code>name_uk</code>, <code>year</code>, <code>imdb_id</code>, <code>themoviedb_id</code>.</p>
                                 <div style="display:flex; flex-direction:column; gap:10px;">
@@ -1517,6 +1547,7 @@ namespace KMM.Harvester.Controllers
                             testTitles: [],
                             logs: [],
                             schedStats: null,
+                            kbStats: null,
                             autoRefreshTimer: null,
                             manualYear: new Date().getFullYear(),
                             manualType: 'movie',
@@ -1762,7 +1793,7 @@ namespace KMM.Harvester.Controllers
                             changeTab(tab) {
                                 this.activeTab = tab; if (this.autoRefreshTimer) { clearInterval(this.autoRefreshTimer); this.autoRefreshTimer = null; }
                                 if (tab === 'db') this.loadDb();
-                                if (tab === 'kinobaza') { this.loadDb().then(() => { this.loadQueue(); this.loadSchedulerStats(); }); this.autoRefreshTimer = setInterval(() => { this.loadQueue(); this.loadSchedulerStats(); }, 3000); }
+                                if (tab === 'kinobaza') { this.loadDb().then(() => { this.loadQueue(); this.loadSchedulerStats(); this.loadKbStats(); }); this.autoRefreshTimer = setInterval(() => { this.loadQueue(); this.loadSchedulerStats(); this.loadKbStats(); }, 3000); }
                                 if (tab === 'settings') { this.loadSettings(); this.loadTestTitles(); }
                                 if (tab === 'logs') { this.loadLogs(); this.autoRefreshTimer = setInterval(this.loadLogs, 2500); }
                                 if (tab === 'scheduler') { this.loadSchedulerStats(); this.autoRefreshTimer = setInterval(this.loadSchedulerStats, 2000); }
@@ -1850,6 +1881,15 @@ namespace KMM.Harvester.Controllers
                             async loadDb() { let res = await fetch('/harvester/api/db'); this.dbData = Object.freeze(await res.json()); },
                             async loadQueue() { let res = await fetch('/harvester/api/crawler/csv/queue'); this.queueData = Object.freeze(await res.json()); },
                             async loadSchedulerStats() { let res = await fetch('/harvester/api/scheduler/stats'); this.schedStats = await res.json(); },
+                            async loadKbStats() { try { let res = await fetch('/harvester/api/kinobaza/stats'); if (res.ok) this.kbStats = await res.json(); } catch (e) {} },
+                            async runKinobaza(full) {
+                                let fd = new FormData(); fd.append('full', full ? 'true' : 'false');
+                                let res = await fetch('/harvester/api/kinobaza/run', { method: 'POST', body: fd });
+                                let j = await res.json().catch(() => ({}));
+                                if (j && j.busy) alert('Зараз виконується інша фонова задача: ' + j.busy);
+                                setTimeout(this.loadKbStats, 500);
+                            },
+                            async stopKinobaza() { await fetch('/harvester/api/kinobaza/stop', { method: 'POST' }); this.loadKbStats(); },
 
                             async updateAllDb() { this.showUpdateModal = false; let r = await (await fetch('/harvester/api/db/update/all_balancers', { method: 'POST' })).json(); alert(r.success ? 'Оновлення бази запущено у фоновому режимі! Це може зайняти певний час.' : ('Не запущено. ' + (r.error || ''))); },
                             async updateSpecificBalancer() { let fd = new FormData(); fd.append('balancer', this.targetUpdateBalancer); this.showUpdateModal = false; let r = await (await fetch('/harvester/api/db/update/balancer', { method: 'POST', body: fd })).json(); alert(r.success ? `Оновлення ${this.targetUpdateBalancer} запущено у фоні!` : ('Не запущено. ' + (r.error || ''))); },
@@ -2512,6 +2552,30 @@ namespace KMM.Harvester.Controllers
             if (!IsAuthorized()) return Unauthorized();
             var ids = string.IsNullOrEmpty(targetIds) ? new List<long>() : targetIds.Split(',').Select(x => long.Parse(x.Trim())).ToList();
             KMM.Harvester.SearchEngine.HarvesterScheduler.ClearCsvBaseSelected(ids);
+            return Json(new { success = true });
+        }
+
+        [HttpGet("api/kinobaza/stats")]
+        public ActionResult GetKinobazaStats() {
+            if (!IsAuthorized()) return Unauthorized();
+            return Json(KMM.Harvester.SearchEngine.KinobazaSync.GetStats());
+        }
+
+        [HttpPost("api/kinobaza/run")]
+        public ActionResult RunKinobaza([FromForm] string full) {
+            if (!IsAuthorized()) return Unauthorized();
+            if (KMM.Harvester.SearchEngine.KinobazaSync.IsRunning) return Json(new { success = false, busy = "kinobaza_sync" });
+            if (ScanJobs.Current != null) return Json(new { success = false, busy = ScanJobs.Current });
+            bool isFull = full == "true";
+            AppLogger.Log($"[Kinobaza] ⏱️ Запущено вручну: {(isFull ? "повний імпорт" : "оновлення")}.");
+            System.Threading.Tasks.Task.Run(() => KMM.Harvester.SearchEngine.KinobazaSync.RunAsync(isFull));
+            return Json(new { success = true });
+        }
+
+        [HttpPost("api/kinobaza/stop")]
+        public ActionResult StopKinobaza() {
+            if (!IsAuthorized()) return Unauthorized();
+            KMM.Harvester.SearchEngine.KinobazaSync.Stop();
             return Json(new { success = true });
         }
 
