@@ -2,6 +2,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
+using KMM.Harvester.Extractors.Ashdi;
+using KMM.Harvester.Extractors.Common;
+using KMM.Harvester.Extractors.Hdvbua;
+using KMM.Harvester.Extractors.Tortuga;
 
 namespace KMM.Harvester.Core
 {
@@ -15,9 +19,10 @@ namespace KMM.Harvester.Core
                 if (!Directory.Exists("database/Harvester")) Directory.CreateDirectory("database/Harvester");
 
                 var defaultSites = new Dictionary<string, Dictionary<string, bool>> {
-                    { "Hdvbua", new Dictionary<string, bool> { {"uaserials.fm", true}, {"uaserials.my", true}, {"eneyida.tv", true} } },
-                    { "Tortuga", new Dictionary<string, bool> { {"kinovezha.tv", true}, {"uaserials.com", true}, {"svitkino.online", true} } },
-                    { "ASHDI", new Dictionary<string, bool> { {"uaserials.fm", true}, {"kinotron.tv", true}, {"svitkino.online", false} } },
+                    // Сайти цих балансерів беруться з файлів Extractors/{Балансер}/Sites/*.cs (DefaultDomains).
+                    { "Hdvbua", SiteRegistry<HdvbuaSite>.DefaultDomains() },
+                    { "Tortuga", SiteRegistry<TortugaSite>.DefaultDomains() },
+                    { "ASHDI", SiteRegistry<AshdiSite>.DefaultDomains() },
                     { "UAflix", new Dictionary<string, bool> { {"uafix.net", true} } },
                     { "Uafilm", new Dictionary<string, bool> { {"uafilm.me", true} } },
                     { "Franko", new Dictionary<string, bool> { {"franko.uacdn.online", true} } },
