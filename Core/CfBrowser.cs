@@ -30,10 +30,10 @@ namespace KMM.Harvester.Core
     /// </summary>
     public static class CfBrowser
     {
-        static readonly SemaphoreSlim slots = new SemaphoreSlim(2, 2);
         static readonly SemaphoreSlim lifecycleGate = new SemaphoreSlim(1, 1);
         static readonly object idleSync = new object();
-        static readonly TimeSpan idleLifetime = TimeSpan.FromMinutes(10);
+        // Скільки тримати Chrome відкритим без запитів (scan_policy.json: browser_idle_minutes).
+        static TimeSpan idleLifetime => TimeSpan.FromMinutes(Math.Max(1, ScanPolicy.Current.BrowserIdleMinutes));
 
         static IPlaywright playwright;
         static IBrowser browser;
@@ -321,11 +321,10 @@ namespace KMM.Harvester.Core
 
         static async Task<string> GetHtmlWithChromeAsync(string url, string host, int timeoutSeconds, string logPrefix, Clearance manual = null)
         {
-            if (!await slots.WaitAsync(TimeSpan.FromSeconds(60)))
-            {
-                AppLogger.Log($"{logPrefix} ⏳ Браузер зайнятий, пропускаю {url}");
+            // Спільний з Chromium NG слот і перевірка вільної пам'яті: на 2 ГБ два браузери разом вішають сервер.
+            var slot = await MemoryGuard.TryEnterBrowserAsync(logPrefix, TimeSpan.FromSeconds(60));
+            if (slot == null)
                 return "";
-            }
 
             Interlocked.Increment(ref activeRequests);
             CancelIdleShutdown();
@@ -428,7 +427,7 @@ namespace KMM.Harvester.Core
                 if (Interlocked.Decrement(ref activeRequests) == 0)
                     ScheduleIdleShutdown();
 
-                slots.Release();
+                slot.Dispose();
             }
         }
 
@@ -472,8 +471,11 @@ namespace KMM.Harvester.Core
         // User-Agent, з яким створено контекст сайту (null — рідний UA браузера).
         static readonly ConcurrentDictionary<string, string> contextUa = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+        static readonly ConcurrentDictionary<string, DateTime> contextUsed = new ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
         static async Task<IBrowserContext> GetContextAsync(string host, string userAgent = null)
         {
+            contextUsed[host] = DateTime.Now;
             if (contexts.TryGetValue(host, out var existing))
             {
                 contextUa.TryGetValue(host, out var existingUa);
@@ -509,7 +511,31 @@ namespace KMM.Harvester.Core
                 if (File.Exists(statePath) && (DateTime.Now - File.GetLastWriteTime(statePath)).TotalHours < 12)
                     options.StorageStatePath = statePath;
 
+                // Кожен контекст сайту — окремі процеси Chrome. Тримаємо лише кілька останніх, решту закриваємо
+                // (куки cf_clearance збережені у файл і підхопляться при наступному відкритті).
+                int maxContexts = Math.Max(1, ScanPolicy.Current.BrowserMaxContexts);
+                while (contexts.Count >= maxContexts)
+                {
+                    string oldest = contextUsed.OrderBy(x => x.Value).Select(x => x.Key).FirstOrDefault(k => contexts.ContainsKey(k))
+                        ?? contexts.Keys.FirstOrDefault();
+                    if (oldest == null) break;
+                    contextUsed.TryRemove(oldest, out _);
+                    if (contexts.TryRemove(oldest, out var old)) { try { await old.CloseAsync(); } catch { } }
+                }
+
                 var context = await activeBrowser.NewContextAsync(options);
+
+                // Картинки, відео і шрифти для проходження перевірки й читання HTML не потрібні, а пам'ять їдять.
+                try
+                {
+                    await context.RouteAsync("**/*", async route =>
+                    {
+                        string type = route.Request.ResourceType;
+                        if (type == "image" || type == "media" || type == "font") await route.AbortAsync();
+                        else await route.ContinueAsync();
+                    });
+                }
+                catch { }
 
                 contexts[host] = context;
                 contextUa[host] = userAgent;
@@ -670,10 +696,21 @@ namespace KMM.Harvester.Core
         {
             var args = CoreInit.conf?.chromium?.Args ?? new[] { "--disable-blink-features=AutomationControlled" };
 
-            return args.Where(arg =>
+            var list = args.Where(arg =>
                 !string.Equals(arg, "--headless", StringComparison.OrdinalIgnoreCase)
                 && !(arg?.StartsWith("--headless=", StringComparison.OrdinalIgnoreCase) ?? false)
-            ).ToArray();
+            ).ToList();
+
+            // Ощадливий режим пам'яті: менше процесів рендера, без GPU і фонових служб, /dev/shm у Docker малий.
+            foreach (var extra in new[] {
+                "--disable-dev-shm-usage", "--disable-gpu", "--renderer-process-limit=2", "--disable-extensions",
+                "--disable-background-networking", "--disable-component-update", "--disable-default-apps",
+                "--disable-sync", "--mute-audio", "--no-first-run", "--js-flags=--max-old-space-size=256" })
+            {
+                string name = extra.Split('=')[0];
+                if (!list.Any(a => a != null && a.Split('=')[0] == name)) list.Add(extra);
+            }
+            return list.ToArray();
         }
 
         static string HostOf(string url)
@@ -718,6 +755,7 @@ namespace KMM.Harvester.Core
         static async Task CloseBrowserCoreAsync()
         {
             contexts.Clear();
+            contextUsed.Clear();
             contextUa.Clear();
 
             var currentBrowser = browser;

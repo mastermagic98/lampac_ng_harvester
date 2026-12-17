@@ -1080,6 +1080,7 @@ namespace KMM.Harvester.Controllers
                                     <p><span>Останній запуск:</span> <span style="color:var(--text)">{{ schedStats.lastSchedulerRun ? new Date(schedStats.lastSchedulerRun).toLocaleString('uk-UA') : 'Ще не запускався' }}</span></p>
                                     <p><span>Оновлено релізів:</span> <span class="text-ok">{{ schedStats.schedulerUpdatedCount }}</span></p>
                                     <p><span>Помилок:</span> <span :class="schedStats.schedulerErrors > 0 ? 'text-err' : 'text-ok'">{{ schedStats.schedulerErrors }}</span></p>
+                                    <p v-if="schedStats.memTotalMb > 0"><span>Пам'ять сервера:</span> <span :class="schedStats.memFreeMb < 300 ? 'text-err' : (schedStats.memFreeMb < 500 ? 'text-warn' : 'text-ok')">вільно {{ schedStats.memFreeMb }} з {{ schedStats.memTotalMb }} МБ (модуль ~{{ schedStats.moduleMb }} МБ)</span></p>
                                     <p><span>Фонова задача зараз:</span> <span :class="schedStats.currentJob ? 'text-warn' : 'text-ok'">{{ schedStats.currentJob || 'немає' }}</span></p>
                                     <p v-if="schedStats.cooldowns && Object.keys(schedStats.cooldowns).length > 0"><span>Сайти на паузі (обмежили запити):</span> <span class="text-warn">{{ Object.entries(schedStats.cooldowns).map(([h, t]) => h + ' до ' + new Date(t).toLocaleTimeString('uk-UA', {hour:'2-digit', minute:'2-digit'})).join(', ') }}</span></p>
 
@@ -2446,6 +2447,9 @@ namespace KMM.Harvester.Controllers
                 currentJob = ScanJobs.Current,
                 currentJobStartedAt = ScanJobs.StartedAt,
                 cooldowns = PoliteHandler.Cooldowns(),
+                memFreeMb = MemoryGuard.AvailableMb(),
+                memTotalMb = MemoryGuard.TotalMb(),
+                moduleMb = System.GC.GetTotalMemory(false) / 1024 / 1024,
 
                 lastBackupRun = HarvesterDB.GetLastBackupDate()
             });

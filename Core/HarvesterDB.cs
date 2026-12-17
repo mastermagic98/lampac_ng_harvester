@@ -107,12 +107,15 @@ namespace KMM.Harvester.Core
         private static System.Collections.Generic.Dictionary<string, MediaItem> TryParse(string path) {
             if (!File.Exists(path)) return new System.Collections.Generic.Dictionary<string, MediaItem>();
             try {
-                var json = File.ReadAllText(path);
-                if (string.IsNullOrWhiteSpace(json)) {
+                if (new FileInfo(path).Length == 0) {
                     AppLogger.Log($"[DB] ❌ Файл {Path.GetFileName(path)} порожній (0 байт).");
                     return null;
                 }
-                var dict = JsonConvert.DeserializeObject<System.Collections.Generic.Dictionary<string, MediaItem>>(json);
+                // Читаємо потоком, без копії всього файлу в рядку (на 2 ГБ сервері великий рядок — зайві десятки МБ).
+                System.Collections.Generic.Dictionary<string, MediaItem> dict;
+                using (var sr = new StreamReader(path))
+                using (var jr = new JsonTextReader(sr))
+                    dict = JsonSerializer.CreateDefault().Deserialize<System.Collections.Generic.Dictionary<string, MediaItem>>(jr);
                 if (dict == null) return null;
                 foreach (var item in dict.Values) {
                     if (item == null) continue;
@@ -164,7 +167,10 @@ namespace KMM.Harvester.Core
             }
 
             string tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonConvert.SerializeObject(data, Formatting.Indented));
+            // Пишемо потоком, без проміжного рядка з усією базою, і без відступів (файл у кілька разів менший).
+            using (var sw = new StreamWriter(tmp))
+            using (var jw = new JsonTextWriter(sw))
+                JsonSerializer.CreateDefault().Serialize(jw, data);
             if (File.Exists(path)) File.Replace(tmp, path, path + ".bak", true);
             else File.Move(tmp, path);
         }
