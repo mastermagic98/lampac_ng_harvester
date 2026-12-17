@@ -182,7 +182,7 @@ namespace KMM.Harvester.Controllers
             }
             if (!uakinoSites.ContainsKey("enable_balancer")) uakinoSites["enable_balancer"] = false;
             if (!uakinoSites.ContainsKey("hide_others")) uakinoSites["hide_others"] = false;
-            foreach (var b in new[] { "Tortuga", "ASHDI", "Hdvbua", "UAflix", "Franko", "CisSedici", "MoviesTape", "Teleportal", "1plus1", "VidLink", "Liveam", "DTube" }) {
+            foreach (var b in new[] { "Tortuga", "ASHDI", "Hdvbua", "UAflix", "Franko", "CisSedici", "MoviesTape", "Teleportal", "1plus1", "VidLink", "Liveam", "DTube", "UAFilm", "AnimeON", "Mikai", "BamBoo" }) {
                 if (!uakinoSites.ContainsKey("allow_" + b)) uakinoSites["allow_" + b] = true;
             }
 
@@ -609,6 +609,9 @@ namespace KMM.Harvester.Controllers
                                         Знайдено: <span style="color:var(--accent);">{{ filteredDb.length }}</span> з {{ dbData.length }}
                                     </div>
                                     <div style="display:flex; gap:8px;">
+                                        <button class="btn btn-blue" @click="openBalancerModal" title="Очищення та оновлення даних окремих балансерів" style="flex-shrink:0; display:flex; align-items:center;">
+                                            <i class="fa-solid fa-layer-group" style="margin-right:6px;"></i> Балансери
+                                        </button>
                                         <button class="btn btn-blue" @click="showUpdateModal = true" title="Масове оновлення" style="flex-shrink:0; display:flex; align-items:center;">
                                             <i class="fa-solid fa-rotate-right" style="margin-right:6px;"></i> Оновити...
                                         </button>
@@ -1465,6 +1468,53 @@ namespace KMM.Harvester.Controllers
                         </div>
                     </div>
 
+
+                    <div v-if="showBalancerModal" class="modal-overlay" @click.self="showBalancerModal = false">
+                        <div class="modal" style="max-width:860px;">
+                            <div class="modal-header">
+                                <h3><i class="fa-solid fa-layer-group" style="margin-right:8px;"></i>Дані за балансерами</h3>
+                                <button class="modal-close" @click="showBalancerModal = false">
+                                    <i class="fa-solid fa-xmark"></i>
+                                </button>
+                            </div>
+                            <div class="modal-body" style="max-height:75vh; overflow:auto;">
+                                <div v-if="balancerJob" style="display:flex; align-items:center; gap:8px; background:var(--surface-2); border:1px solid var(--border); border-radius:var(--r-md); padding:8px 12px; font-size:12px;">
+                                    <i class="fa-solid fa-spinner fa-spin" style="color:var(--warn);"></i>
+                                    <span style="flex:1;">Зараз виконується: <b>{{ balancerJob }}</b></span>
+                                    <button class="btn btn-danger btn-sm" @click="stopBalancerJob"><i class="fa-solid fa-stop"></i> Зупинити</button>
+                                </div>
+                                <p style="font-size:11px; color:var(--text-muted); margin:0; line-height:1.5;">
+                                    <b>Оновити знайдені</b> — повторний пошук там, де балансер уже щось знайшов (нові посилання, нові серії); якщо сайт зараз не відповідає, старі дані лишаються.
+                                    <b>Шукати ненайдені</b> — ще раз шукає записи з позначкою «не знайдено».
+                                    <b>Очистити «не знайдено»</b> — знімає позначки, і картка шукатиме заново, коли її відкриють.
+                                    <b>Видалити все</b> — прибирає всі дані балансера (плейлисти, позначки, посилання).
+                                    Оновлення йде у фоні по одному запису, хід видно в «Логах».
+                                </p>
+                                <table style="font-size:12px;">
+                                    <thead><tr><th>Балансер</th><th style="width:80px; text-align:right;">Знайдено</th><th style="width:90px; text-align:right;">Не знайдено</th><th style="width:330px;">Дії</th></tr></thead>
+                                    <tbody>
+                                        <tr v-for="b in balancerStats" :key="'bs-' + b.name">
+                                            <td>
+                                                <span v-html="getProviderIcon(b.name)"></span> <b>{{ b.name }}</b>
+                                                <span style="color:var(--text-faint); font-size:11px;"> · {{ b.category === 'anime' ? 'аніме' : (b.category === 'ua' ? 'UA' : 'світ') }}</span>
+                                                <span v-if="!b.enabled" style="color:var(--text-faint); font-size:11px;"> · вимкнено</span>
+                                            </td>
+                                            <td style="text-align:right; color:var(--ok); font-weight:600;">{{ b.found }}</td>
+                                            <td style="text-align:right; color:var(--text-muted);">{{ b.notFound }}</td>
+                                            <td>
+                                                <div style="display:flex; flex-wrap:wrap; gap:4px;">
+                                                    <button class="btn btn-blue btn-sm" :disabled="!b.found || !b.enabled || !!balancerJob" @click="balancerUpdate(b, 'found')" title="Повторний пошук для знайдених записів"><i class="fa-solid fa-rotate"></i> Оновити знайдені</button>
+                                                    <button class="btn btn-blue btn-sm" :disabled="!b.notFound || !b.enabled || !!balancerJob" @click="balancerUpdate(b, 'not_found')" title="Ще раз шукати записи з позначкою «не знайдено»"><i class="fa-solid fa-magnifying-glass"></i> Шукати ненайдені</button>
+                                                    <button class="btn btn-warn btn-sm" :disabled="!b.notFound" @click="balancerClear(b, 'not_found')" title="Зняти позначки «не знайдено»"><i class="fa-solid fa-broom"></i> Очистити «не знайдено»</button>
+                                                    <button class="btn btn-danger btn-sm" :disabled="!b.found && !b.notFound" @click="balancerClear(b, 'all')" title="Видалити всі дані балансера"><i class="fa-solid fa-trash"></i> Видалити все</button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
                 </div>
                 <script>
                     Vue.component('site-domains', {
@@ -1573,6 +1623,10 @@ namespace KMM.Harvester.Controllers
 
                             showDeleteModal: false,
                             showUpdateModal: false,
+                            showBalancerModal: false,
+                            balancerStats: [],
+                            balancerJob: null,
+                            balancerTimer: null,
                             targetBalancer: 'Tortuga',
                             targetUpdateBalancer: 'Tortuga',
                             urlStatuses: {},
@@ -1881,7 +1935,40 @@ namespace KMM.Harvester.Controllers
                                     this.$set(this.urlStatuses, balancer + '_' + url, 'error');
                                 }
                             },
-                            async loadDb() { let res = await fetch('/harvester/api/db'); this.dbData = Object.freeze(await res.json()); },
+                            async loadDb() { let res = await fetch('/harvester/api/db'); this.dbData = Object.freeze(await res.json()); this.loadBalancerStats(); },
+                            // Список балансерів для фільтрів і вікон береться з конфігу та бази, а не з жорсткого списку: нові балансери з'являються самі.
+                            async loadBalancerStats() {
+                                try {
+                                    let res = await fetch('/harvester/api/db/balancer_stats'); if (!res.ok) return;
+                                    let j = await res.json();
+                                    this.balancerStats = j.stats || [];
+                                    this.balancerJob = j.running || null;
+                                    if (this.balancerStats.length) this.balancerList = this.balancerStats.map(x => x.name);
+                                } catch (e) {}
+                            },
+                            openBalancerModal() {
+                                this.showBalancerModal = true; this.loadBalancerStats();
+                                if (this.balancerTimer) clearInterval(this.balancerTimer);
+                                this.balancerTimer = setInterval(() => { if (!this.showBalancerModal) { clearInterval(this.balancerTimer); this.balancerTimer = null; return; } this.loadBalancerStats(); }, 4000);
+                            },
+                            async balancerUpdate(b, scope) {
+                                let n = scope === 'found' ? b.found : b.notFound;
+                                let what = scope === 'found' ? `оновити ${n} знайдених записів` : `ще раз шукати ${n} ненайдених записів`;
+                                if (!confirm(`${b.name}: ${what}? Пошук іде у фоні по одному запису.`)) return;
+                                let fd = new FormData(); fd.append('balancer', b.name); fd.append('scope', scope);
+                                let r = await (await fetch('/harvester/api/db/update/balancer', { method: 'POST', body: fd })).json();
+                                if (!r.success) alert('Не запущено. ' + (r.error || ''));
+                                this.loadBalancerStats();
+                            },
+                            async balancerClear(b, scope) {
+                                let msg = scope === 'all' ? `${b.name}: видалити ВСІ дані (${b.found} знайдених, ${b.notFound} «не знайдено»)? Відновити їх можна лише новим пошуком.` : `${b.name}: зняти ${b.notFound} позначок «не знайдено»?`;
+                                if (!confirm(msg)) return;
+                                let fd = new FormData(); fd.append('balancer', b.name); fd.append('scope', scope);
+                                await fetch('/harvester/api/db/clear/balancer', { method: 'POST', body: fd });
+                                let res = await fetch('/harvester/api/db'); this.dbData = Object.freeze(await res.json());
+                                this.loadBalancerStats();
+                            },
+                            async stopBalancerJob() { await fetch('/harvester/api/crawler/stop', { method: 'POST' }); setTimeout(() => this.loadBalancerStats(), 1500); },
                             async loadQueue() { let res = await fetch('/harvester/api/crawler/csv/queue'); this.queueData = Object.freeze(await res.json()); },
                             async loadSchedulerStats() { let res = await fetch('/harvester/api/scheduler/stats'); this.schedStats = await res.json(); },
                             async loadKbStats() { try { let res = await fetch('/harvester/api/kinobaza/stats'); if (res.ok) this.kbStats = await res.json(); } catch (e) {} },
@@ -2178,46 +2265,90 @@ namespace KMM.Harvester.Controllers
             return Json(new { success = true });
         }
 
-        [HttpPost("api/db/update/balancer")]
-        public ActionResult UpdateSpecificBalancer([FromForm] string balancer) {
+        /// <summary>Записи бази, яких стосується дія над балансером: found — знайдені, not_found — позначені NOT_FOUND, all — усі записи бази.</summary>
+        private static List<MediaItem> EntriesForScope(string balancer, string scope) {
+            var all = HarvesterDB.Cache.Values.OrderBy(x => x.UpdatedAt);
+            return (scope ?? "all") switch {
+                "found" => all.Where(x => x.Balancers.TryGetValue(balancer, out var v) && v != "NOT_FOUND" && !string.IsNullOrWhiteSpace(v)).ToList(),
+                "not_found" => all.Where(x => x.Balancers.TryGetValue(balancer, out var v) && v == "NOT_FOUND").ToList(),
+                _ => all.ToList()
+            };
+        }
+
+        /// <summary>Скільки записів кожен балансер знайшов / позначив NOT_FOUND — для вікна «Дані за балансерами».</summary>
+        [HttpGet("api/db/balancer_stats")]
+        public ActionResult BalancerStats() {
             if (!IsAuthorized()) return Unauthorized();
-            var job = ScanJobs.TryBegin($"Масове оновлення {balancer}");
+            var names = HarvesterConfig.Sites.Keys.Where(k => k != "UAkinoTV").ToList();
+            foreach (var item in HarvesterDB.Cache.Values)
+                foreach (var k in item.Balancers.Keys)
+                    if (!names.Contains(k)) names.Add(k);
+
+            var res = names.Select(name => {
+                int found = 0, notFound = 0;
+                foreach (var item in HarvesterDB.Cache.Values) {
+                    if (!item.Balancers.TryGetValue(name, out var v)) continue;
+                    if (v == "NOT_FOUND") notFound++; else if (!string.IsNullOrWhiteSpace(v)) found++;
+                }
+                bool inConfig = HarvesterConfig.Sites.TryGetValue(name, out var cfg);
+                bool enabled = inConfig && (!cfg.TryGetValue("enable_balancer", out bool en) || en) && cfg.Any(x => x.Value && HarvesterDomains.IsSiteKey(x.Key));
+                return new { name, category = KMM.Harvester.SearchEngine.BruteForcer.GetBalancerCategory(name), found, notFound, enabled, inConfig };
+            })
+            .OrderBy(x => x.category == "world" ? 0 : x.category == "ua" ? 1 : 2).ThenBy(x => x.name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+            return Json(new { stats = res, running = ScanJobs.Current });
+        }
+
+        /// <summary>
+        /// Повторний пошук одного балансера у фоні.
+        /// scope: found — оновити вже знайдені (нові посилання, нові серії), not_found — ще раз пошукати там, де було NOT_FOUND, all — усі записи бази.
+        /// Якщо повторний пошук нічого не дав (сайт лежить, Cloudflare), старі дані балансера лишаються: для видалення є «Очистити».
+        /// </summary>
+        [HttpPost("api/db/update/balancer")]
+        public ActionResult UpdateSpecificBalancer([FromForm] string balancer, [FromForm] string scope = "all") {
+            if (!IsAuthorized()) return Unauthorized();
+            if (string.IsNullOrWhiteSpace(balancer)) return Json(new { success = false, error = "Не вказано балансер" });
+            var entries = EntriesForScope(balancer, scope);
+            if (entries.Count == 0) return Json(new { success = false, error = "Немає записів для оновлення" });
+
+            string scopeName = scope == "found" ? "знайдені" : scope == "not_found" ? "не знайдені" : "усі записи";
+            var job = ScanJobs.TryBegin($"Оновлення {balancer} ({scopeName})");
             if (job == null) return Json(new { success = false, error = $"Зараз виконується: {ScanJobs.Current}" });
-            AppLogger.Log($"[Оновлення] Запущено масове оновлення для: {balancer}");
+            AppLogger.Log($"[Оновлення] {balancer}: старт, {scopeName}, записів: {entries.Count}");
             var ct = BulkUpdateToken();
             Task.Run(async () => {
               ScanContext.MarkBackground();
+              int updated = 0, kept = 0, done = 0;
               try {
-                var entries = HarvesterDB.Cache.Values.OrderBy(x => x.UpdatedAt).ToList();
-                int updated = 0;
                 foreach (var item in entries) {
                     if (ct.IsCancellationRequested) break;
                     try {
                         bool isTv = item.Type == "TV";
-                        var existingBalancers = item.Balancers.Where(b => b.Value != "NOT_FOUND" && b.Key != balancer).ToDictionary(k => k.Key, v => v.Value);
+                        var others = item.Balancers.Where(b => b.Value != "NOT_FOUND" && b.Key != balancer).ToDictionary(k => k.Key, v => v.Value);
+                        item.Balancers.TryRemove(balancer, out string oldValue);
 
-                        item.Balancers.TryRemove(balancer, out _);
-                        bool found = await KMM.Harvester.SearchEngine.BruteForcer.SearchAsync(item.TitleUa, item.OriginalTitle, item.Year, item.TmdbId, isTv, item.ImdbId, null, balancer);
+                        await KMM.Harvester.SearchEngine.BruteForcer.SearchAsync(item.TitleUa, item.OriginalTitle, item.Year, item.TmdbId, isTv, item.ImdbId, null, balancer);
 
-                        var finalItem = HarvesterDB.GetEntry(item.TmdbId, isTv);
-                        if (finalItem != null) {
-                            foreach (var eb in existingBalancers) {
-                                if (!finalItem.Balancers.ContainsKey(eb.Key) || finalItem.Balancers[eb.Key] == "NOT_FOUND") {
-                                    finalItem.Balancers[eb.Key] = eb.Value;
-                                }
-                            }
-                            finalItem.UpdatedAt = DateTime.Now;
-                            HarvesterDB.SaveToFile();
-                            if (found) updated++;
-                        }
+                        var finalItem = HarvesterDB.GetEntry(item.TmdbId, isTv) ?? item;
+                        foreach (var eb in others)
+                            if (!finalItem.Balancers.ContainsKey(eb.Key) || finalItem.Balancers[eb.Key] == "NOT_FOUND") finalItem.Balancers[eb.Key] = eb.Value;
+
+                        bool nowFound = finalItem.Balancers.TryGetValue(balancer, out var nv) && nv != "NOT_FOUND" && !string.IsNullOrWhiteSpace(nv);
+                        if (nowFound) updated++;
+                        else if (!string.IsNullOrEmpty(oldValue) && oldValue != "NOT_FOUND") { finalItem.Balancers[balancer] = oldValue; kept++; }
+                        else if (!string.IsNullOrEmpty(oldValue) && !finalItem.Balancers.ContainsKey(balancer)) finalItem.Balancers[balancer] = oldValue;
+
+                        finalItem.UpdatedAt = DateTime.Now;
+                        HarvesterDB.SaveToFile();
+                        if (++done % 25 == 0) AppLogger.Log($"[Оновлення] {balancer}: {done}/{entries.Count}, знайдено {updated}");
                         await ScanJobs.PaceAsync(ct);
                     } catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
                     catch { }
                 }
-                AppLogger.Log($"[Оновлення] Завершено для {balancer}. Оновлено релізів: {updated}");
+                AppLogger.Log($"[Оновлення] {balancer}: завершено. Перевірено {done}, знайдено {updated}, без змін (повторний пошук не вдався) {kept}");
               } finally { job.Dispose(); }
             });
-            return Json(new { success = true });
+            return Json(new { success = true, count = entries.Count });
         }
 
         [HttpPost("api/db/recalc_episodes")]
@@ -2272,12 +2403,30 @@ namespace KMM.Harvester.Controllers
             return Json(new { success = true });
         }
 
+        /// <summary>
+        /// Очистити дані одного балансера. scope: not_found — лише позначки NOT_FOUND (наступне відкриття картки шукатиме знову),
+        /// found — знайдені плейлисти (посилання на сторінки лишаються), all — усе (плейлисти, NOT_FOUND і посилання).
+        /// Без scope — як раніше: плейлисти й NOT_FOUND, посилання лишаються.
+        /// </summary>
         [HttpPost("api/db/clear/balancer")]
-        public ActionResult ClearSpecificBalancer([FromForm] string balancer) {
+        public ActionResult ClearSpecificBalancer([FromForm] string balancer, [FromForm] string scope = null) {
             if (!IsAuthorized()) return Unauthorized();
-            foreach (var item in HarvesterDB.Cache.Values) { item.Balancers.TryRemove(balancer, out _); }
+            int n = 0;
+            foreach (var item in HarvesterDB.Cache.Values) {
+                if (!item.Balancers.TryGetValue(balancer, out var v)) {
+                    if (scope == "all" && item.IframeUrls.TryRemove(balancer, out _)) n++;
+                    continue;
+                }
+                bool isNf = v == "NOT_FOUND";
+                if (scope == "not_found" && !isNf) continue;
+                if (scope == "found" && isNf) continue;
+                item.Balancers.TryRemove(balancer, out _);
+                if (scope == "all") item.IframeUrls.TryRemove(balancer, out _);
+                n++;
+            }
             HarvesterDB.SaveToFile();
-            return Json(new { success = true });
+            AppLogger.Log($"[База Даних] 🧹 {balancer}: очищено записів: {n} ({scope ?? "кеш"})");
+            return Json(new { success = true, count = n });
         }
 
         [HttpPost("api/db/clear/balancer_full")]
