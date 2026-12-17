@@ -32,6 +32,11 @@ namespace KMM.Harvester
         public static OnlinesSettings TeleportalSettings;
         public static OnlinesSettings LiveamSettings;
 
+        public static OnlinesSettings UAFilmSettings;
+        public static OnlinesSettings AnimeONSettings;
+        public static OnlinesSettings MikaiSettings;
+        public static OnlinesSettings BamBooSettings;
+
         public void Loaded(InitspaceModel initspace)
         {
             EventListener.Accsdb += (ev) => {
@@ -64,6 +69,11 @@ namespace KMM.Harvester
             LiveamSettings = InitBalancer("kmm_liveam", "Liveam", 11);
             TeleportalSettings = InitBalancer("kmm_teleportal", "Teleportal", 12);
 
+            UAFilmSettings = InitBalancer("kmm_uafilm", "UAFilm", 13);
+            AnimeONSettings = InitBalancer("kmm_animeon", "AnimeON", 14);
+            MikaiSettings = InitBalancer("kmm_mikai", "Mikai", 15);
+            BamBooSettings = InitBalancer("kmm_bamboo", "BamBoo", 16);
+
             AddSearch("kmm_uakino");
             AddSearch("kmm_tortuga");
             AddSearch("kmm_ashdi");
@@ -77,6 +87,10 @@ namespace KMM.Harvester
             AddSearch("kmm_1plus1");
             AddSearch("kmm_liveam");
             AddSearch("kmm_teleportal");
+            AddSearch("kmm_uafilm");
+            AddSearch("kmm_animeon");
+            AddSearch("kmm_mikai");
+            AddSearch("kmm_bamboo");
 
             // Щоденне оновлення з kinobazaua.com (перший запуск — повний імпорт).
             if (!HarvesterScheduler.ExtraDailyJobs.Contains(KinobazaSync.DailyJob))

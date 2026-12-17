@@ -32,6 +32,12 @@ namespace KMM.Harvester.Core
                     { "1plus1", new Dictionary<string, bool> { {"1plus1.video", false} } },
                     { "VidLink", new Dictionary<string, bool> { {"vidlink.pro", false} } },
                     { "Liveam", new Dictionary<string, bool> { {"liveam.tv", true} } },
+                    // uafilm.me: API як у Lampac; 17.12.2026 сайт віддавав 522, тому балансер вимкнено — увімкніть в адмінці, коли сайт запрацює.
+                    { "UAFilm", new Dictionary<string, bool> { {"enable_balancer", false}, {"uafilm.me", true} } },
+                    // Розділ «Аніме»: українське аніме (плеєр Ashdi) і азійські дорами українською.
+                    { "AnimeON", new Dictionary<string, bool> { {"animeon.club", true} } },
+                    { "Mikai", new Dictionary<string, bool> { {"api.mikai.me", true} } },
+                    { "BamBoo", new Dictionary<string, bool> { {"bambooua.com", true} } },
                     { "Kodik", new Dictionary<string, bool> { {"kodik.info", false} } },
                     { "Anixart", new Dictionary<string, bool> { {"anixart.tv", false} } }
                 };
@@ -45,7 +51,7 @@ namespace KMM.Harvester.Core
                             loaded.Remove("primesrc");
                             loaded.Remove("Vsembed");
                             loaded.Remove("NetflixMirror");
-                            loaded.Remove("Uafilm"); // екстрактора немає — лише записував NOT_FOUND у базу
+                            loaded.Remove("Uafilm"); // старий ключ без екстрактора (лише NOT_FOUND); новий екстрактор — ключ "UAFilm"
 
                             if (loaded.ContainsKey("Tortuga") && loaded["Tortuga"].ContainsKey("tortuga.tw")) {
                                 loaded["Tortuga"].Remove("tortuga.tw");

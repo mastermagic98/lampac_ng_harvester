@@ -154,7 +154,9 @@ namespace KMM.Harvester.Controllers
         }
 
         private string GetReferer(string curProvider) {
-            if (curProvider.Contains("ASHDI", StringComparison.OrdinalIgnoreCase)) return "https://ashdi.vip/";
+            if (curProvider.Contains("ASHDI", StringComparison.OrdinalIgnoreCase) || curProvider.Equals("AnimeON", StringComparison.OrdinalIgnoreCase) || curProvider.Equals("Mikai", StringComparison.OrdinalIgnoreCase)) return "https://ashdi.vip/";
+            if (curProvider.Equals("BamBoo", StringComparison.OrdinalIgnoreCase)) return "https://bambooua.com/";
+            if (curProvider.Equals("UAFilm", StringComparison.OrdinalIgnoreCase)) return "https://uafilm.me/";
             if (curProvider.Contains("UAflix", StringComparison.OrdinalIgnoreCase)) return "https://zetvideo.net/";
             if (curProvider.Contains("Hdvbua", StringComparison.OrdinalIgnoreCase)) return "https://hdvbua.pro/";
             if (curProvider.Contains("VidLink", StringComparison.OrdinalIgnoreCase)) return "https://vidlink.pro/";
@@ -172,6 +174,7 @@ namespace KMM.Harvester.Controllers
         private string GetDynamicReferer(string url, string defaultReferer) {
             if (string.IsNullOrEmpty(url)) return defaultReferer;
             if (url.Contains("ashdi.vip", StringComparison.OrdinalIgnoreCase)) return "https://ashdi.vip/";
+            if (url.Contains("bambooua.com", StringComparison.OrdinalIgnoreCase)) return "https://bambooua.com/";
             if (url.Contains("kinovezha.tv", StringComparison.OrdinalIgnoreCase)) return "https://kinovezha.tv/";
             if (url.Contains("svitkino.online", StringComparison.OrdinalIgnoreCase)) return "https://svitkino.online/";
             if (url.Contains("tortuga.tw", StringComparison.OrdinalIgnoreCase)) return "https://tortuga.tw/";
@@ -207,7 +210,7 @@ namespace KMM.Harvester.Controllers
         private List<(string url, string voice, string sub)> ParseTortugaFileString(string fileString, string defaultVoice, string defaultSub) {
             var result = new List<(string url, string voice, string sub)>();
             if (string.IsNullOrEmpty(fileString)) return result;
-            if (fileString.StartsWith("[YOUTUBE]") || fileString.StartsWith("[VIDLINK]") || fileString.StartsWith("[FRANKO]") || fileString.StartsWith("[TELEPORTAL_HASH]") || fileString.StartsWith("[1PLUS1_EMBED]") || fileString.StartsWith("[UAFLIX_URL]") || fileString.StartsWith("[UAFIX_LINK]")) {
+            if (fileString.StartsWith("[YOUTUBE]") || fileString.StartsWith("[VIDLINK]") || fileString.StartsWith("[FRANKO]") || fileString.StartsWith("[TELEPORTAL_HASH]") || fileString.StartsWith("[1PLUS1_EMBED]") || fileString.StartsWith("[UAFLIX_URL]") || fileString.StartsWith("[UAFIX_LINK]") || IsVodMarker(fileString)) {
                 result.Add((fileString, defaultVoice, defaultSub)); return result;
             }
             if (fileString.Contains("http") || fileString.Contains("//")) {
@@ -265,6 +268,7 @@ namespace KMM.Harvester.Controllers
             if (fileUrl.StartsWith("[TELEPORTAL_HASH]")) { string callLink = host + "/harvester/teleportal/play/" + fileUrl.Replace("[TELEPORTAL_HASH]", "") + "/playlist.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, pIconUrl, "Auto")); return (callLink, sq, "play", "https://teleportal.ua/"); }
             if (fileUrl.StartsWith("[1PLUS1_EMBED]")) { string callLink = host + "/harvester/1plus1/play/" + fileUrl.Replace("[1PLUS1_EMBED]", "") + "/playlist.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, pIconUrl, "Auto")); return (callLink, sq, "play", "https://1plus1.video/"); }
             if (fileUrl.StartsWith("[UAFLIX_URL]") || fileUrl.StartsWith("[UAFIX_LINK]")) { string callLink = host + "/harvester/zetvideo/video?url=" + Uri.EscapeDataString(fileUrl.Replace("[UAFLIX_URL]", "").Replace("[UAFIX_LINK]", "")) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, pIconUrl, "Auto")); return (callLink, sq, "play", "https://zetvideo.net/"); }
+            if (IsVodMarker(fileUrl)) { string callLink = host + "/harvester/vod/video?u=" + Uri.EscapeDataString(fileUrl) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, pIconUrl, "1080p")); return (callLink, sq, "play", "https://ashdi.vip/"); }
             if (fileUrl.Contains("zetvideo") && !fileUrl.Contains(".m3u8") && !fileUrl.Contains(".mp4")) { string callLink = host + "/harvester/zetvideo/video?url=" + Uri.EscapeDataString(fileUrl) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, pIconUrl, "Auto")); return (callLink, sq, "play", "https://zetvideo.net/"); }
             if (fileUrl.StartsWith("[")) {
                 foreach (Match m in Regex.Matches(fileUrl, "\\[([^\\]]+)\\]([^,]+)")) {
@@ -323,6 +327,10 @@ namespace KMM.Harvester.Controllers
                 string curProvider = "Tortuga"; bool isUakinoAggregator = false;
 
                 if (source.Equals("uakino", StringComparison.OrdinalIgnoreCase) || source.Equals("uakinotv", StringComparison.OrdinalIgnoreCase)) { curProvider = "UAkinoTV"; isUakinoAggregator = true; }
+                else if (source.Contains("animeon", StringComparison.OrdinalIgnoreCase)) curProvider = "AnimeON";
+                else if (source.Contains("mikai", StringComparison.OrdinalIgnoreCase)) curProvider = "Mikai";
+                else if (source.Contains("bamboo", StringComparison.OrdinalIgnoreCase)) curProvider = "BamBoo";
+                else if (source.Contains("uafilm", StringComparison.OrdinalIgnoreCase)) curProvider = "UAFilm";
                 else if (source.Contains("ashdi", StringComparison.OrdinalIgnoreCase)) curProvider = "ASHDI";
                 else if (source.Contains("uaflix", StringComparison.OrdinalIgnoreCase)) curProvider = "UAflix";
                 else if (source.Contains("hdvbua", StringComparison.OrdinalIgnoreCase)) curProvider = "Hdvbua";
@@ -628,6 +636,55 @@ namespace KMM.Harvester.Controllers
             var epObj = JObject.Parse(VideoTpl.ToJson("play", streamUrl, "UAflix", httpContext: HttpContext));
             epObj["file"] = streamUrl; epObj["hls_type"] = "hlsjs"; epObj["hls_manifest_timeout"] = 120000; epObj["subtitles"] = new JArray();
             return Content(epObj.ToString(Newtonsoft.Json.Formatting.None), "application/json; charset=utf-8");
+        }
+
+        private static bool IsVodMarker(string f) => !string.IsNullOrEmpty(f) && (f.StartsWith(KMM.Harvester.Extractors.Anime.MikaiExtractor.Marker) || f.StartsWith(KMM.Harvester.Extractors.Anime.AnimeOnExtractor.Marker) || f.StartsWith(KMM.Harvester.Extractors.UafilmExtractor.Marker));
+
+        private static readonly HttpClient _vodClient = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(10) };
+
+        /// <summary>
+        /// Серії AnimeON / Mikai / UAFilm: у базі лежить мітка, а не потік. Тут мітка → сторінка ashdi.vip/vod (або src UAFilm) → m3u8.
+        /// Результат кешується на 3 години, щоб перемотування і повтори не смикали джерело.
+        /// </summary>
+        [HttpGet]
+        [Route("harvester/vod/video")]
+        public async Task<ActionResult> VideoVod(string u, bool play = false)
+        {
+            if (string.IsNullOrEmpty(u)) return NotFound();
+            u = u.Replace("#.m3u8", "");
+            string cacheKey = "kmm_vod:" + u;
+            if (!hybridCache.TryGetValue(cacheKey, out string streamUrl)) {
+                string vod = null;
+                HarvesterConfig.Load();
+                if (u.StartsWith(KMM.Harvester.Extractors.Anime.MikaiExtractor.Marker)) vod = u.Substring(KMM.Harvester.Extractors.Anime.MikaiExtractor.Marker.Length);
+                else if (u.StartsWith(KMM.Harvester.Extractors.Anime.AnimeOnExtractor.Marker))
+                    vod = await KMM.Harvester.Extractors.Anime.AnimeOnExtractor.EpisodeVodUrlAsync(_vodClient, VodHost("AnimeON", "https://animeon.club"), u.Substring(KMM.Harvester.Extractors.Anime.AnimeOnExtractor.Marker.Length));
+                else if (u.StartsWith(KMM.Harvester.Extractors.UafilmExtractor.Marker))
+                    vod = await KMM.Harvester.Extractors.UafilmExtractor.WatchSrcAsync(_vodClient, VodHost("UAFilm", "https://uafilm.me"), u.Substring(KMM.Harvester.Extractors.UafilmExtractor.Marker.Length));
+
+                if (!string.IsNullOrEmpty(vod)) {
+                    if (vod.Contains(".m3u8") || vod.Contains(".mp4")) streamUrl = vod;
+                    else streamUrl = (await KMM.Harvester.Extractors.Anime.AshdiVod.ResolveAsync(vod)).file;
+                }
+                if (string.IsNullOrEmpty(streamUrl)) { AppLogger.Log($"[VOD] ❌ Не вдалося отримати потік: {u}"); if (play) return NotFound(); return Content("{}", "application/json"); }
+                hybridCache.Set(cacheKey, streamUrl, DateTime.Now.AddHours(3));
+            }
+
+            string proxied = SafeHostStreamProxy(streamUrl, GetDynamicReferer(streamUrl, "https://ashdi.vip/"));
+            if (play) return Redirect(proxied);
+            Response.Headers.TryAdd("Access-Control-Allow-Origin", "*");
+            var epObj = JObject.Parse(VideoTpl.ToJson("play", proxied, "VOD", httpContext: HttpContext));
+            epObj["file"] = proxied;
+            return Content(epObj.ToString(Newtonsoft.Json.Formatting.None), "application/json; charset=utf-8");
+        }
+
+        /// <summary>Адреса джерела з налаштувань (перший увімкнений сайт балансера) або типова.</summary>
+        private static string VodHost(string balancer, string fallback) {
+            if (HarvesterConfig.Sites.TryGetValue(balancer, out var sites)) {
+                var key = sites.Where(x => x.Value && HarvesterDomains.IsSiteKey(x.Key)).Select(x => x.Key).FirstOrDefault();
+                if (key != null) return HarvesterDomains.GetCandidates(key).FirstOrDefault() ?? HarvesterDomains.DefaultUrl(key);
+            }
+            return fallback;
         }
 
         [HttpGet, Staticache(manually: true)]

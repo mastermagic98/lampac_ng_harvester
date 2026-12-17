@@ -62,9 +62,8 @@ namespace KMM.Harvester.Controllers
 
         public static string GetBalancerCategory(string balancer) {
             var ua = new[] { "Teleportal", "1plus1", "VidLink", "Liveam", "DTube" };
-            var anime = new[] { "Kodik", "Anixart", "AnimeLib", "Shikimori" };
             if (ua.Contains(balancer)) return "ua";
-            if (anime.Contains(balancer)) return "anime";
+            if (KMM.Harvester.SearchEngine.BruteForcer.AnimeBalancers.Contains(balancer)) return "anime";
             return "world";
         }
 
@@ -1776,6 +1775,10 @@ namespace KMM.Harvester.Controllers
                                     case 'Liveam': return `https://liveam.tv/redicon.ico`;
                                     case 'Teleportal': return `https://teleportal.ua/favicon.ico`;
                                     case '1plus1': return `https://1plus1.video/static/img/favicon_48x48.ico`;
+                                    case 'UAFilm': return `https://uafilm.me/favicon/icon-144x144.png`;
+                                    case 'AnimeON': return `https://animeon.club/favicon.ico`;
+                                    case 'Mikai': return `https://mikai.me/favicon.ico`;
+                                    case 'BamBoo': return `https://bambooua.com/templates/Bamboo/images/favicon.ico`;
                                     default: return '';
                                 }
                             },
@@ -1784,7 +1787,7 @@ namespace KMM.Harvester.Controllers
                             },
                             getBalancerCategory(balancer) {
                                 var ua = ['Teleportal', '1plus1', 'VidLink', 'Liveam', 'DTube'];
-                                var anime = ['Kodik', 'Anixart', 'AnimeLib', 'Shikimori'];
+                                var anime = ['AnimeON', 'Mikai', 'BamBoo', 'Kodik', 'Anixart', 'AnimeLib', 'Shikimori'];
                                 if (ua.includes(balancer)) return 'ua';
                                 if (anime.includes(balancer)) return 'anime';
                                 return 'world';

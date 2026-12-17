@@ -53,6 +53,9 @@ namespace KMM.Harvester.Core
             if (provider.Contains("Liveam", StringComparison.OrdinalIgnoreCase)) return "https://liveam.tv/redicon.ico";
             if (provider.Contains("Teleportal", StringComparison.OrdinalIgnoreCase)) return "https://teleportal.ua/favicon.ico";
             if (provider.Contains("1plus1", StringComparison.OrdinalIgnoreCase)) return "https://1plus1.video/static/img/favicon_48x48.ico";
+            if (provider.Contains("AnimeON", StringComparison.OrdinalIgnoreCase)) return "https://animeon.club/favicon.ico";
+            if (provider.Contains("Mikai", StringComparison.OrdinalIgnoreCase)) return "https://mikai.me/favicon.ico";
+            if (provider.Contains("BamBoo", StringComparison.OrdinalIgnoreCase)) return "https://bambooua.com/templates/Bamboo/images/favicon.ico";
             return "";
         }
     }
