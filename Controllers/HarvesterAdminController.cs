@@ -516,6 +516,20 @@ namespace KMM.Harvester.Controllers
                     .state-gray{background:rgba(156,163,175,0.15);color:#9ca3af;}
                     .state-blue{background:rgba(59,130,246,0.15);color:#60a5fa;}
 
+                    /* Картка серіалу в колонці «Статус / Епізоди» */
+                    .tv-card{display:flex;flex-direction:column;gap:4px;font-size:11px;line-height:1.35;color:var(--text-muted);min-width:170px;}
+                    .tv-card .status-item{justify-content:flex-start;align-self:flex-start;}
+                    .tv-line{display:flex;align-items:baseline;gap:5px;}
+                    .tv-line > span{flex:1;min-width:0;}
+                    .tv-line b{color:var(--text);font-weight:600;}
+                    .tv-line i{width:12px;text-align:center;opacity:.8;}
+                    .tv-ok{color:#34d399;}
+                    .tv-warn{color:#facc15;}
+                    .tv-dim{color:var(--text-faint);}
+                    .tv-seasons{display:flex;flex-wrap:wrap;gap:3px;max-width:190px;}
+                    .tv-chip{font-size:10px;padding:1px 5px;border-radius:4px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-muted);font-family:var(--font-mono);}
+                    .tv-chip.have{border-color:rgba(16,185,129,0.45);color:#34d399;}
+
                     .action-btn-icon{width:22px;height:22px;background:transparent;border:none;color:var(--text-faint);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:color 0.2s;}
                     .action-btn-update:hover{color:#60a5fa;}
                     .action-btn-delete:hover{color:#f87171;}
@@ -594,7 +608,10 @@ namespace KMM.Harvester.Controllers
                                     <i class="fa-solid fa-film stat-icon" style="font-size:32px;"></i>
                                 </div>
                                 <div class="stat-card">
-                                    <div class="stat-info"><h3>{{ dbData.filter(x => x.type === 'TV').length }}</h3><p>Серіалів</p></div>
+                                    <div class="stat-info">
+                                        <h3 style="display:flex; align-items:baseline; gap:4px;">{{ dbData.filter(x => x.type === 'TV').length }} <span style="font-size:14px; color:var(--text-muted); font-weight:600;">/ {{ dbData.filter(x => x.type === 'TV' && tvSummary(x).state === 'running').length }} тривають</span></h3>
+                                        <p>Серіалів</p>
+                                    </div>
                                     <i class="fa-solid fa-tv stat-icon" style="font-size:32px;"></i>
                                 </div>
                             </div>
@@ -607,6 +624,16 @@ namespace KMM.Harvester.Controllers
                                 <select v-model="dbFilterYear" class="filter-input" style="width:120px;">
                                     <option value="">Всі роки</option>
                                     <option v-for="y in availableDbYears" :key="y" :value="y">{{y}}</option>
+                                </select>
+                                <select v-model="dbFilterKind" class="filter-input" style="width:190px;">
+                                    <option value="">Фільми й серіали</option>
+                                    <option value="movie">Фільми</option>
+                                    <option value="tv">Серіали: усі</option>
+                                    <option value="running">Серіали: тривають</option>
+                                    <option value="ended">Серіали: завершені</option>
+                                    <option value="canceled">Серіали: скасовані</option>
+                                    <option value="behind">Серіали: на сайтах не всі серії</option>
+                                    <option value="unknown">Серіали: не перевірені в TMDb</option>
                                 </select>
                                 <select v-model="dbFilterBalancer" class="filter-input" style="width:160px;">
                                     <option value="">Всі джерела</option>
@@ -633,7 +660,7 @@ namespace KMM.Harvester.Controllers
 
                             <div style="border-radius:var(--r-lg); overflow:hidden; border:1px solid var(--border);">
                                 <table>
-                                    <thead><tr><th style="width:160px;">ID</th><th>Назва / Оригінал</th><th style="width:120px;">Статус / Епізоди</th><th style="width:190px;">Джерела</th><th style="width:140px;">Оновлено</th><th style="width:100px;">Дія</th></tr></thead>
+                                    <thead><tr><th style="width:160px;">ID</th><th>Назва / Оригінал</th><th style="width:200px;">Статус / Епізоди</th><th style="width:190px;">Джерела</th><th style="width:140px;">Оновлено</th><th style="width:100px;">Дія</th></tr></thead>
                                     <tbody>
                                         <tr v-if="paginatedDb.length === 0">
                                             <td colspan="6" style="text-align:center; padding:20px; color:var(--text-muted);">База порожня або нічого не знайдено за фільтрами.</td>
@@ -652,10 +679,7 @@ namespace KMM.Harvester.Controllers
                                             <td>
                                                 <div style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
                                                     <div class="status-item" :class="item.type === 'TV' ? 'type-tv' : 'type-movie'" style="min-width:110px; justify-content:center;">{{ item.type === 'TV' ? 'Серіал' : 'Фільм' }}</div>
-                                                    <template v-if="item.type === 'TV'">
-                                                        <div class="status-item" :class="'state-' + getStatusColor(item.status)" style="min-width:110px; justify-content:center;">{{ item.status || 'Невідомо' }}</div>
-                                                        <div class="status-item" :class="'state-' + getStatusColor(item.status)" style="min-width:110px; justify-content:center;">{{ formatEpisodes(item) }}</div>
-                                                    </template>
+                                                    <tv-status v-if="item.type === 'TV'" :item="item"></tv-status>
                                                 </div>
                                             </td>
                                             <td>
@@ -888,10 +912,7 @@ namespace KMM.Harvester.Controllers
                                             <td>
                                                 <div style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
                                                     <div class="status-item" :class="getQueueType(item) === 'tv' ? 'type-tv' : 'type-movie'" style="min-width:110px; justify-content:center;">{{ getQueueType(item) === 'tv' ? 'Серіал' : 'Фільм' }}</div>
-                                                    <template v-if="getQueueType(item) === 'tv' && getQueueDbEntry(item)">
-                                                        <div class="status-item" :class="'state-' + getStatusColor(getQueueDbEntry(item).status)" style="min-width:110px; justify-content:center;">{{ getQueueDbEntry(item).status || 'Невідомо' }}</div>
-                                                        <div class="status-item" :class="'state-' + getStatusColor(getQueueDbEntry(item).status)" style="min-width:110px; justify-content:center;">{{ formatEpisodes(getQueueDbEntry(item)) }}</div>
-                                                    </template>
+                                                    <tv-status v-if="getQueueType(item) === 'tv' && getQueueDbEntry(item)" :item="getQueueDbEntry(item)"></tv-status>
                                                 </div>
                                             </td>
                                             <td>
@@ -1567,6 +1588,12 @@ namespace KMM.Harvester.Controllers
                                     <button class="btn btn-warn" style="width: 100%;" @click="recalcEpisodes">
                                         <i class="fa-solid fa-calculator" style="margin-right:6px;"></i> Перерахувати всі завантажені серії
                                     </button>
+                                    <button class="btn btn-blue" style="width: 100%;" @click="refreshTvInfo('missing')" title="Статус, сезони й серії з TMDb для серіалів, які ще не перевіряли. Сайти не опитуються.">
+                                        <i class="fa-solid fa-tv" style="margin-right:6px;"></i> Дані серіалів з TMDb (лише неперевірені)
+                                    </button>
+                                    <button class="btn btn-blue" style="width: 100%;" @click="refreshTvInfo('all')" title="Статус, сезони й серії з TMDb для всіх серіалів. Сайти не опитуються.">
+                                        <i class="fa-solid fa-tv" style="margin-right:6px;"></i> Дані серіалів з TMDb (усі)
+                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -1621,6 +1648,78 @@ namespace KMM.Harvester.Controllers
                     </div>
                 </div>
                 <script>
+                    // Зведення про серіал для колонки «Статус / Епізоди» і фільтрів.
+                    // JSON бази в camelCase, нулі й порожні значення сервер не надсилає.
+                    function tvSummary(item) {
+                        let raw = item.tmdbStatus || '';
+                        let st = item.status || '';
+                        let state, label, cls, icon;
+                        if (raw === 'Returning Series' || (!raw && /не завершено|returning/i.test(st))) { state = 'running'; label = 'Триває'; cls = 'state-green'; icon = 'fa-solid fa-circle-play'; }
+                        else if (raw === 'In Production') { state = 'running'; label = 'Знімається'; cls = 'state-yellow'; icon = 'fa-solid fa-clapperboard'; }
+                        else if (raw === 'Planned') { state = 'running'; label = 'Анонсовано'; cls = 'state-yellow'; icon = 'fa-regular fa-clock'; }
+                        else if (raw === 'Pilot') { state = 'running'; label = 'Пілот'; cls = 'state-yellow'; icon = 'fa-regular fa-clock'; }
+                        else if (raw === 'Ended' || (!raw && /^завершено|ended/i.test(st))) { state = 'ended'; label = 'Завершено'; cls = 'state-blue'; icon = 'fa-solid fa-flag-checkered'; }
+                        else if (raw === 'Canceled' || (!raw && /скасован|canceled/i.test(st))) { state = 'canceled'; label = 'Скасовано'; cls = 'state-gray'; icon = 'fa-solid fa-ban'; }
+                        else if (/видалено/i.test(st)) { state = 'unknown'; label = 'Немає в TMDb'; cls = 'state-gray'; icon = 'fa-solid fa-triangle-exclamation'; }
+                        else { state = 'unknown'; label = 'Не перевірено'; cls = 'state-gray'; icon = 'fa-regular fa-circle-question'; }
+
+                        let map = item.seasonEpisodes || {};
+                        let seasonList = Object.keys(map).map(k => ({ num: +k, count: map[k] })).filter(x => x.num > 0).sort((a, b) => a.num - b.num);
+                        let seasons = item.tmdbTotalSeasons || seasonList.length || 0;
+                        let episodes = item.tmdbTotalEpisodes || 0;
+                        let lastS = item.lastAiredSeason || 0, lastE = item.lastAiredEpisode || 0;
+                        let haveS = item.parsedMaxSeason || 0, haveE = item.parsedMaxEpisode || 0;
+                        let nextS = item.nextSeason || 0, nextE = item.nextEpisode || 0;
+                        let nextDate = item.nextEpisodeDate ? new Date(item.nextEpisodeDate) : null;
+                        if (nextDate && nextDate < new Date(Date.now() - 86400000)) nextDate = null;
+                        let behind = haveS > 0 && lastS > 0 && (haveS < lastS || (haveS === lastS && haveE < lastE));
+                        let upToDate = haveS > 0 && lastS > 0 && !behind;
+                        return { state, label, cls, icon, seasons, episodes, seasonList, lastS, lastE, lastDate: item.lastAiredDate ? new Date(item.lastAiredDate) : null,
+                                 haveS, haveE, nextS, nextE, nextDate, behind, upToDate };
+                    }
+                    function tvPlural(n, one, few, many) {
+                        let m10 = n % 10, m100 = n % 100;
+                        if (m10 === 1 && m100 !== 11) return one;
+                        if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+                        return many;
+                    }
+                    Vue.component('tv-status', {
+                        props: ['item'],
+                        computed: {
+                            t() { return tvSummary(this.item); },
+                            chips() { return this.t.seasonList.slice(0, 12); }
+                        },
+                        methods: {
+                            plural: tvPlural,
+                            date(d) { return d ? d.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''; }
+                        },
+                        template: `
+                            <div class="tv-card">
+                                <span class="status-item" :class="t.cls" style="min-width:110px;"><i :class="t.icon"></i>{{ t.label }}</span>
+                                <div class="tv-line" v-if="t.seasons">
+                                    <i class="fa-solid fa-layer-group"></i>
+                                    <span><b>{{ t.seasons }}</b> {{ plural(t.seasons, 'сезон', 'сезони', 'сезонів') }}<template v-if="t.episodes"> · <b>{{ t.episodes }}</b> {{ plural(t.episodes, 'серія', 'серії', 'серій') }}</template></span>
+                                </div>
+                                <div class="tv-seasons" v-if="chips.length > 1">
+                                    <span v-for="s in chips" :key="s.num" class="tv-chip" :class="{ have: t.haveS >= s.num }" :title="'Сезон ' + s.num + ': ' + s.count + ' ' + plural(s.count, 'серія', 'серії', 'серій') + (t.haveS >= s.num ? ' (є на сайтах)' : '')">S{{ s.num }}·{{ s.count }}</span>
+                                    <span v-if="t.seasonList.length > chips.length" class="tv-chip">+{{ t.seasonList.length - chips.length }}</span>
+                                </div>
+                                <div class="tv-line" v-if="t.lastS" :title="t.lastDate ? 'Вийшла ' + date(t.lastDate) : ''">
+                                    <i class="fa-solid fa-clock-rotate-left"></i>
+                                    <span>Остання: <b>S{{ t.lastS }}E{{ t.lastE }}</b> <span class="tv-dim" v-if="t.lastDate">{{ date(t.lastDate) }}</span></span>
+                                </div>
+                                <div class="tv-line" v-if="t.nextS && t.nextE && t.nextDate">
+                                    <i class="fa-regular fa-calendar"></i>
+                                    <span>Наступна: <b>S{{ t.nextS }}E{{ t.nextE }}</b> <span class="tv-dim">{{ date(t.nextDate) }}</span></span>
+                                </div>
+                                <div class="tv-line" :class="t.behind ? 'tv-warn' : t.upToDate ? 'tv-ok' : 'tv-dim'"
+                                     title="Найбільше сезонів і серій у сезоні, які знайшли балансери (оновлюється, коли серіал відкривають у Lampa).">
+                                    <i class="fa-solid" :class="t.behind ? 'fa-triangle-exclamation' : t.upToDate ? 'fa-check' : 'fa-globe'"></i>
+                                    <span v-if="t.haveS">На сайтах: {{ t.haveS }} {{ plural(t.haveS, 'сезон', 'сезони', 'сезонів') }}<template v-if="t.haveE">, до {{ t.haveE }} сер.</template><template v-if="t.behind"> — не всі</template></span>
+                                    <span v-else>На сайтах: ще невідомо</span>
+                                </div>
+                            </div>`
+                    });
                     Vue.component('site-domains', {
                         props: ['site', 'addr'],
                         data() { return { newMirror: '', statuses: {} }; },
@@ -1713,6 +1812,7 @@ namespace KMM.Harvester.Controllers
                             searchQuery: '',
                             dbFilterYear: '',
                             dbFilterBalancer: '',
+                            dbFilterKind: '',
                             dbPerPage: 50,
                             dbCurrentPage: 1,
 
@@ -1790,7 +1890,8 @@ namespace KMM.Harvester.Controllers
                                     let matchYear = !y || item.year == y;
                                     if (!matchYear) return false;
                                     let matchBalancer = !b || (item.balancers && item.balancers[b] && item.balancers[b] !== 'NOT_FOUND');
-                                    return matchBalancer;
+                                    if (!matchBalancer) return false;
+                                    return this.matchKind(item);
                                 });
                             },
                             paginatedDb() {
@@ -1874,6 +1975,7 @@ namespace KMM.Harvester.Controllers
                             searchQuery() { this.dbCurrentPage = 1; },
                             dbFilterYear() { this.dbCurrentPage = 1; },
                             dbFilterBalancer() { this.dbCurrentPage = 1; },
+                            dbFilterKind() { this.dbCurrentPage = 1; },
                             dbPerPage() { this.dbCurrentPage = 1; },
 
                             queueSearchQuery() { this.queueCurrentPage = 1; },
@@ -1978,27 +2080,16 @@ namespace KMM.Harvester.Controllers
                                 if (tab === 'scheduler') { this.loadSchedulerStats(); this.autoRefreshTimer = setInterval(this.loadSchedulerStats, 2000); }
                                 if (tab === 'finder') { this.loadFinder(); this.loadFinderSettings(); this.autoRefreshTimer = setInterval(() => { this.loadFinderStatus(); if (this.finderStats && this.finderStats.isRunning) this.loadFinderResults(); }, 3000); }
                             },
-                            getStatusColor(status) {
-                                if (!status) return 'gray'; const s = status.toLowerCase();
-                                if (s.includes('не завершено') || s.includes('continuing') || s.includes('продовження') || s.includes('returning')) return 'yellow';
-                                if (s.includes('виходить')) return 'green';
-                                if (s.includes('скасован') || s.includes('canceled')) return 'gray';
-                                if (s.includes('завершено') || s.includes('ended')) return 'blue'; return 'gray';
-                            },
-                            formatEpisodes(item) {
-                                if (item.type !== 'TV' && item.Type !== 'TV') return '';
-                                let pS = item.parsedMaxSeason || item.ParsedMaxSeason || 0;
-                                let pE = item.parsedMaxEpisode || item.ParsedMaxEpisode || 0;
-                                let tS = item.tmdbTotalSeasons || item.TmdbTotalSeasons || 0;
-                                let tE = item.tmdbTotalEpisodes || item.TmdbTotalEpisodes || 0;
-                                let nS = item.nextSeason || item.NextSeason || 0;
-                                let nE = item.nextEpisode || item.NextEpisode || 0;
-
-                                let parsedStr = pS === 0 && pE === 0 ? 'S0E0' : `S${pS}E${pE}`;
-                                let totalStr = (tE > 0) ? ` (з ${tE} сер.)` : '';
-
-                                if (nS > 0 && nE > 0) return `${parsedStr} ➔ S${nS}E${nE}`;
-                                return parsedStr + totalStr;
+                            tvSummary(item) { return tvSummary(item); },
+                            matchKind(item) {
+                                let k = this.dbFilterKind;
+                                if (!k) return true;
+                                if (k === 'movie') return item.type !== 'TV';
+                                if (item.type !== 'TV') return false;
+                                if (k === 'tv') return true;
+                                let t = tvSummary(item);
+                                if (k === 'behind') return t.behind;
+                                return t.state === k;
                             },
                             getQueueType(item) {
                                 if (item.contentType === 'movie') return 'movie';
@@ -2105,6 +2196,12 @@ namespace KMM.Harvester.Controllers
 
                             async updateAllDb() { this.showUpdateModal = false; let r = await (await fetch('/harvester/api/db/update/all_balancers', { method: 'POST' })).json(); alert(r.success ? 'Оновлення бази запущено у фоновому режимі! Це може зайняти певний час.' : ('Не запущено. ' + (r.error || ''))); },
                             async updateSpecificBalancer() { let fd = new FormData(); fd.append('balancer', this.targetUpdateBalancer); this.showUpdateModal = false; let r = await (await fetch('/harvester/api/db/update/balancer', { method: 'POST', body: fd })).json(); alert(r.success ? `Оновлення ${this.targetUpdateBalancer} запущено у фоні!` : ('Не запущено. ' + (r.error || ''))); },
+                            async refreshTvInfo(scope) {
+                                let fd = new FormData(); fd.append('scope', scope);
+                                let r = await (await fetch('/harvester/api/db/refresh_tv_info', { method: 'POST', body: fd })).json();
+                                this.showUpdateModal = false;
+                                alert(r.success ? `Оновлення даних TMDb запущено у фоні (${r.count} серіалів). Хід видно в «Логах».` : r.error);
+                            },
                             async recalcEpisodes() { await fetch('/harvester/api/db/recalc_episodes', { method: 'POST' }); this.showUpdateModal = false; alert('Перерахунок успішно запущено у фоні! Перевірте логи.'); },
 
                             async deleteItem(key) { if(!confirm('Видалити весь запис?')) return; let fd = new FormData(); fd.append('dbKey', key); await fetch('/harvester/api/db/delete', { method: 'POST', body: fd }); this.loadDb(); },
@@ -2419,6 +2516,45 @@ namespace KMM.Harvester.Controllers
             return cts.Token;
         }
         public static void StopBulkUpdate() { try { _bulkCts?.Cancel(); } catch { } }
+
+        private static int _tvInfoRunning;
+
+        /// <summary>
+        /// Оновлює з TMDb статус, сезони й серії серіалів без повторного пошуку на сайтах.
+        /// scope: missing — лише серіали, які ще не перевіряли (за замовчуванням), all — усі серіали бази.
+        /// </summary>
+        [HttpPost("api/db/refresh_tv_info")]
+        public ActionResult RefreshTvInfo([FromForm] string scope = "missing") {
+            if (!IsAuthorized()) return Unauthorized();
+            var items = HarvesterDB.Cache.Values
+                .Where(x => x.Type == "TV" && x.TmdbId > 0)
+                .Where(x => scope == "all" || !x.TmdbCheckedAt.HasValue)
+                .ToList();
+            if (items.Count == 0) return Json(new { success = false, error = "Усі серіали вже мають дані TMDb" });
+            if (Interlocked.CompareExchange(ref _tvInfoRunning, 1, 0) != 0) return Json(new { success = false, error = "Оновлення даних серіалів уже виконується" });
+
+            AppLogger.Log($"[Серіали] ⏳ Оновлення даних TMDb: {items.Count} серіалів.");
+            Task.Run(async () => {
+                int ok = 0, failed = 0;
+                try {
+                    using var client = ScanHttp.CreateClient();
+                    client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+                    foreach (var item in items) {
+                        try {
+                            var code = await TvInfo.FetchAsync(client, item, CancellationToken.None);
+                            if (code == System.Net.HttpStatusCode.OK) ok++; else failed++;
+                            if ((ok + failed) % 50 == 0) HarvesterDB.SaveToFile();
+                        } catch { failed++; }
+                        await Task.Delay(150);
+                    }
+                    HarvesterDB.SaveToFile();
+                    AppLogger.Log($"[Серіали] ✅ Дані TMDb оновлено: {ok}, з помилкою: {failed}.");
+                } catch (Exception ex) {
+                    AppLogger.Log($"[Серіали] ❌ Оновлення даних TMDb перервано: {ex.Message}");
+                } finally { Interlocked.Exchange(ref _tvInfoRunning, 0); }
+            });
+            return Json(new { success = true, count = items.Count });
+        }
 
         [HttpPost("api/db/update/all_balancers")]
         public ActionResult UpdateAllBalancers() {

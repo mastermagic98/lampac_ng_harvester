@@ -395,41 +395,21 @@ namespace KMM.Harvester.SearchEngine
                         if (item.Type == "TV") {
                             if (item.NextEpisodeDate.HasValue && now < item.NextEpisodeDate.Value.AddDays(1)) continue;
 
-                            string tmdbUrl = $"https://api.themoviedb.org/3/tv/{item.TmdbId}?api_key={TmdbApiKey}&language=uk-UA";
-                            var response = await client.GetAsync(tmdbUrl, _schedulerCts.Token);
-                            if (!response.IsSuccessStatusCode) { 
-                                LastSchedulerErrors++; 
-                                LastSchedulerErrorDetails.Add($"TMDb API Error: {response.StatusCode} для ID {item.TmdbId}");
-                                
-                                if (response.StatusCode == HttpStatusCode.NotFound) {
-                                    item.Status = "Видалено з TMDb";
+                            var code = await TvInfo.FetchAsync(client, item, _schedulerCts.Token);
+                            if (code != HttpStatusCode.OK) {
+                                LastSchedulerErrors++;
+                                LastSchedulerErrorDetails.Add($"TMDb API Error: {code} для ID {item.TmdbId}");
+
+                                if (code == HttpStatusCode.NotFound) {
                                     MarkDirty();
                                     LastSchedulerErrorDetails.Add($"[АВТОФІКС] Серіал {item.TmdbId} позначено як 'Видалено з TMDb'.");
                                 }
-                                continue; 
+                                continue;
                             }
 
-                            var json = JObject.Parse(await response.Content.ReadAsStringAsync());
-                            string newStatus = json["status"]?.ToString() ?? "Unknown";
-
-                            item.Status = newStatus == "Ended" ? "Завершено" : newStatus == "Canceled" ? "Скасовано" : "Не завершено";
-                            item.TmdbTotalSeasons = json["number_of_seasons"]?.Value<int>() ?? 0;
-                            item.TmdbTotalEpisodes = json["number_of_episodes"]?.Value<int>() ?? 0;
-
-                            var nextEp = json["next_episode_to_air"];
-                            var lastEp = json["last_episode_to_air"];
-
-                            if (nextEp != null && nextEp.Type != JTokenType.Null) {
-                                item.NextSeason = nextEp["season_number"]?.Value<int>() ?? 0;
-                                item.NextEpisode = nextEp["episode_number"]?.Value<int>() ?? 0;
-                                if (DateTime.TryParse(nextEp["air_date"]?.ToString(), out DateTime airDate)) item.NextEpisodeDate = airDate;
-                            } else {
-                                item.NextEpisodeDate = null;
-                            }
-
-                            if (lastEp != null && lastEp.Type != JTokenType.Null) {
-                                int lastS = lastEp["season_number"]?.Value<int>() ?? 0;
-                                int lastE = lastEp["episode_number"]?.Value<int>() ?? 0;
+                            if (item.LastAiredSeason > 0) {
+                                int lastS = item.LastAiredSeason;
+                                int lastE = item.LastAiredEpisode;
 
                                 if (lastS > item.ParsedMaxSeason || (lastS == item.ParsedMaxSeason && lastE > item.ParsedMaxEpisode)) {
                                     AppLogger.Log($"[Scheduler] 🆕 Вийшла нова серія для '{item.TitleUa}' (S{lastS}E{lastE})! Оновлюємо...");
