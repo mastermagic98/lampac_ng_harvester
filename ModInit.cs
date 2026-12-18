@@ -78,6 +78,10 @@ namespace KMM.Harvester
             AddSearch("kmm_liveam");
             AddSearch("kmm_teleportal");
 
+            // Свої балансери з адмінки (database/Harvester/custom_balancers.json).
+            int customIndex = 20;
+            foreach (var cb in CustomBalancers.All) CustomBalancers.GetSettings(cb, customIndex++);
+
             // Щоденне оновлення з kinobazaua.com (перший запуск — повний імпорт).
             if (!HarvesterScheduler.ExtraDailyJobs.Contains(KinobazaSync.DailyJob))
                 HarvesterScheduler.ExtraDailyJobs.Add(KinobazaSync.DailyJob);

@@ -13,7 +13,7 @@ using KMM.Harvester.Extractors;
 
 namespace KMM.Harvester.SearchEngine
 {
-    public static class BruteForcer
+    public static partial class BruteForcer
     {
         private static readonly ConcurrentDictionary<string, DateTime> _deadSites = new ConcurrentDictionary<string, DateTime>();
 
@@ -40,6 +40,8 @@ namespace KMM.Harvester.SearchEngine
         }
 
         public static string GetBalancerCategory(string balancer) {
+            string custom = CustomBalancers.GetCategory(balancer);
+            if (custom != null) return custom;
             var ua = new[] { "Teleportal", "1plus1", "VidLink", "Liveam", "DTube" };
             var anime = new[] { "Kodik", "Anixart", "AnimeLib", "Shikimori" };
 
@@ -221,7 +223,8 @@ namespace KMM.Harvester.SearchEngine
                     isUaLocal = false;
                 }
 
-                if (isAnime) return false;
+                // Аніме шукають лише свої балансери з розділом «Аніме» (вбудованих тут немає).
+                if (isAnime && !CustomBalancers.All.Any(b => b.Category == "anime")) return false;
 
                 string cleanTitle = Regex.Replace((title ?? "").ToLower(), @"[^\w\sа-яієїґ]", "").Trim();
                 string t1 = title?.Trim(), t2 = origTitle?.Trim();
@@ -435,6 +438,11 @@ namespace KMM.Harvester.SearchEngine
                         }
                     }
                 }
+
+                // Свої балансери з адмінки того самого розділу.
+                string customCategory = isAnime ? "anime" : (isUaLocal ? "ua" : (isWorld ? "world" : null));
+                if (customCategory != null && await SearchCustomAsync(client, customCategory, activeSites, title, origTitle, year, tmdbId, isTv, imdbId, cleanTitle, titleQueries, targetBalancer))
+                    anyGlobalFound = true;
 
                 return anyGlobalFound;
             } catch (Exception) { return false; }

@@ -61,6 +61,8 @@ namespace KMM.Harvester.Controllers
         }
 
         public static string GetBalancerCategory(string balancer) {
+            string custom = CustomBalancers.GetCategory(balancer);
+            if (custom != null) return custom;
             var ua = new[] { "Teleportal", "1plus1", "VidLink", "Liveam", "DTube" };
             var anime = new[] { "Kodik", "Anixart", "AnimeLib", "Shikimori" };
             if (ua.Contains(balancer)) return "ua";
@@ -236,6 +238,8 @@ namespace KMM.Harvester.Controllers
             if (sites.ContainsKey("MoviesAPI")) sites.Remove("MoviesAPI");
             if (!sites.ContainsKey("Kodik")) sites["Kodik"] = new Dictionary<string, bool> { { "kodik.info", false } };
             if (!sites.ContainsKey("Anixart")) sites["Anixart"] = new Dictionary<string, bool> { { "anixart.tv", false } };
+
+            CustomBalancers.EnsureInConfig(sites);
 
             foreach (var key in sites.Keys.ToList()) {
                 if (!sites[key].ContainsKey("enable_balancer")) {
@@ -535,6 +539,11 @@ namespace KMM.Harvester.Controllers
                     .settings-subtabs button.active-ua { background:var(--surface-3); color:#eab308; box-shadow:var(--shadow-sm); }
                     .settings-subtabs button.active-anime { background:var(--surface-3); color:#ef4444; box-shadow:var(--shadow-sm); }
                     .settings-subtabs button.active-uakino { background:var(--surface-3); color:#a855f7; box-shadow:var(--shadow-sm); }
+                    .settings-subtabs button.active-custom { background:var(--surface-3); color:#22c55e; box-shadow:var(--shadow-sm); }
+                    .cb-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:12px; }
+                    .cb-field label { display:block; font-size:12px; font-weight:600; color:var(--text-muted); margin-bottom:4px; }
+                    .cb-field .hint { font-size:11px; color:var(--text-faint); margin-top:3px; line-height:1.4; }
+                    .cb-trace { font-family:monospace; font-size:12px; background:var(--surface-2); border:1px solid var(--border); border-radius:6px; padding:8px; max-height:260px; overflow:auto; white-space:pre-wrap; word-break:break-all; }
                     .settings-frame-area { border: 1px dashed var(--border-subtle); padding: 20px; border-radius: 12px; background: var(--surface-2); margin-bottom: 20px; }
                 </style>
             </head>
@@ -1037,6 +1046,7 @@ namespace KMM.Harvester.Controllers
                                             <td>
                                                 <div style="display:flex; flex-direction:column; gap:6px;">
                                                     <button v-for="b in finderAddable(c)" class="btn btn-success" @click="addFinderSite(c, b)"><i class="fa-solid fa-plus"></i> Додати в {{ b }}</button>
+                                                    <button v-if="c.status === 'needs_extractor' || c.status === 'no_player'" class="btn btn-blue" @click="createCustomFromFinder(c)" title="Відкрити форму свого балансера з даними цього сайту"><i class="fa-solid fa-puzzle-piece"></i> Створити балансер</button>
                                                     <button class="btn" @click="recheckFinder(c)" :disabled="finderChecking"><i class="fa-solid fa-rotate"></i> Перевірити знову</button>
                                                     <button class="btn" @click="dismissFinder(c, !c.dismissed)"><i class="fa-solid" :class="c.dismissed ? 'fa-eye' : 'fa-eye-slash'"></i> {{ c.dismissed ? 'Показати' : 'Приховати' }}</button>
                                                 </div>
@@ -1170,6 +1180,9 @@ namespace KMM.Harvester.Controllers
                                 </button>
                                 <button :class="{'active-uakino': activeSettingTab === 'uakino'}" @click="activeSettingTab = 'uakino'">
                                     <i class="fa-solid fa-wand-magic-sparkles"></i> UAkinoTV (Авто)
+                                </button>
+                                <button :class="{'active-custom': activeSettingTab === 'custom'}" @click="activeSettingTab = 'custom'">
+                                    <i class="fa-solid fa-puzzle-piece"></i> Свої балансери
                                 </button>
                             </div>
 
@@ -1358,6 +1371,98 @@ namespace KMM.Harvester.Controllers
                                         <button class="btn btn-success" @click="saveTestTitles">
                                             <i class="fa-solid fa-floppy-disk" style="margin-right:4px;"></i> Зберегти тести
                                         </button>
+                                    </div>
+                                </div>
+                            </div>
+
+
+                            <div v-if="activeSettingTab === 'custom'" class="settings-frame-area">
+                                <div class="settings-group" style="background:var(--surface); border:1px solid #22c55e;">
+                                    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:8px; margin-bottom:12px;">
+                                        <h3 style="margin:0; color:#22c55e;"><i class="fa-solid fa-puzzle-piece" style="margin-right:8px;"></i> Свої балансери</h3>
+                                        <button class="btn btn-success" @click="newCustom()" v-if="!customForm"><i class="fa-solid fa-plus"></i> Додати балансер</button>
+                                    </div>
+                                    <p style="font-size:13px; color:var(--text-muted); line-height:1.5; margin-top:0;">
+                                        Балансер без змін у коді: сайт, на якому фільм шукається пошуком, а на сторінці фільму є плеєр PlayerJS (<code>file:</code> в iframe, як у ashdi, hdvbua, zetvideo) або пряме посилання .m3u8/.mp4.
+                                        Після збереження балансер одразу з'являється в Lampa (<code>kmm_назва</code>) і в розділі, який ви оберете (Світ / Україна / Аніме), де його сайти вмикаються, перевіряються й отримують дзеркала, як у вбудованих.
+                                        Плеєри з шифруванням (Tortuga), джерела з API і плеєри за Cloudflare так не додати — для них потрібен окремий екстрактор у коді.
+                                    </p>
+                                    <div v-if="!customForm">
+                                        <div v-if="customBalancers.length === 0" style="color:var(--text-faint); font-size:13px;">Поки що немає жодного.</div>
+                                        <table v-else style="width:100%;">
+                                            <thead><tr><th>Назва</th><th>Розділ</th><th>Сайти</th><th>Пошук</th><th>Плеєр</th><th></th></tr></thead>
+                                            <tbody>
+                                                <tr v-for="b in customBalancers" :key="b.name">
+                                                    <td><span v-html="getProviderIcon(b.name)"></span> <strong>{{ b.displayName }}</strong><br><span style="color:var(--text-faint); font-size:11px;">kmm_{{ b.name.toLowerCase() }}</span></td>
+                                                    <td>{{ ({world:'Світ', ua:'Україна', anime:'Аніме'})[b.category] }}</td>
+                                                    <td style="font-size:12px;">{{ b.sites.join(', ') }}</td>
+                                                    <td style="font-size:12px;">{{ ({dle_post:'DLE (POST)', dle_get:'DLE (GET)', url:'шаблон'})[b.searchMode] }}<span v-if="b.searchByImdb"> · IMDb</span><span v-if="b.searchByTitle"> · назва</span></td>
+                                                    <td style="font-size:12px;">{{ b.playerMode === 'page' ? 'на сторінці' : (b.playerHost || 'будь-який iframe') }}</td>
+                                                    <td style="white-space:nowrap;">
+                                                        <button class="btn btn-blue btn-sm" @click="editCustom(b)"><i class="fa-solid fa-pen"></i></button>
+                                                        <button class="btn btn-danger btn-sm" @click="deleteCustom(b)"><i class="fa-solid fa-trash"></i></button>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+
+                                    <div v-if="customForm">
+                                        <h4 style="margin:4px 0 12px;">{{ customOriginal ? 'Зміна балансера ' + customOriginal : 'Новий балансер' }}</h4>
+                                        <div class="cb-grid">
+                                            <div class="cb-field"><label>Назва (латиницею)</label><input class="test-input" v-model="customForm.name" placeholder="MoonAnime"><div class="hint">Ключ у конфігу і базі. У Lampa: kmm_{{ (customForm.name || 'назва').toLowerCase() }}</div></div>
+                                            <div class="cb-field"><label>Назва для показу</label><input class="test-input" v-model="customForm.displayName" placeholder="Moon Anime"></div>
+                                            <div class="cb-field"><label>Розділ</label><select class="test-input" v-model="customForm.category"><option value="world">Світовий контент</option><option value="ua">Виготовлено в Україні</option><option value="anime">Аніме</option></select><div class="hint">Для яких фільмів шукати й у якій вкладці показувати сайти.</div></div>
+                                            <div class="cb-field"><label>Іконка (адреса)</label><input class="test-input" v-model="customForm.icon" placeholder="порожньо — favicon першого сайту"></div>
+                                        </div>
+                                        <div class="cb-field" style="margin-top:12px;"><label>Сайти (по одному в рядку)</label><textarea class="test-input" rows="3" v-model="customSitesText" placeholder="newsite.tv"></textarea></div>
+
+                                        <h4 style="margin:16px 0 8px;">Пошук на сайті</h4>
+                                        <div class="cb-grid">
+                                            <div class="cb-field"><label>Спосіб пошуку</label><select class="test-input" v-model="customForm.searchMode"><option value="dle_post">DLE: index.php?do=search (POST)</option><option value="dle_get">DLE: index.php?do=search (GET)</option><option value="url">Свій шаблон адреси</option></select></div>
+                                            <div class="cb-field" v-if="customForm.searchMode === 'url'"><label>Шаблон адреси пошуку</label><input class="test-input" v-model="customForm.searchUrl" placeholder="{domain}/search?q={query}"><div class="hint">{domain}, {query}, {year}, {imdb}, {tmdb}</div></div>
+                                            <div class="cb-field"><label>Чим шукати</label>
+                                                <label class="checkbox-label" style="display:flex; gap:6px; align-items:center; font-weight:400;"><input type="checkbox" v-model="customForm.searchByImdb"> за IMDb (tt…)</label>
+                                                <label class="checkbox-label" style="display:flex; gap:6px; align-items:center; font-weight:400;"><input type="checkbox" v-model="customForm.searchByTitle"> за назвою (оригінальна, українська, з роком)</label>
+                                            </div>
+                                            <div class="cb-field"><label>Сторінка — той фільм, якщо</label><select class="test-input" v-model="customForm.matchRule"><option value="imdb_or_title">збігся IMDb або назва (за IMDb — лише IMDb)</option><option value="title_and_year">збіглися назва і рік</option><option value="any">будь-який збіг: TMDB, IMDb або назва</option></select></div>
+                                        </div>
+                                        <div class="cb-field" style="margin-top:12px;"><label>Regex посилання в результатах пошуку (необов'язково)</label><input class="test-input" v-model="customForm.resultLinkRegex" placeholder="порожньо — картки DLE; інакше група 1 — адреса, група 2 — назва"></div>
+
+                                        <h4 style="margin:16px 0 8px;">Плеєр</h4>
+                                        <div class="cb-grid">
+                                            <div class="cb-field"><label>Де відео</label><select class="test-input" v-model="customForm.playerMode"><option value="iframe_playerjs">в iframe плеєра (PlayerJS file:)</option><option value="page">на самій сторінці фільму</option></select></div>
+                                            <div class="cb-field" v-if="customForm.playerMode !== 'page'"><label>Адреса плеєра містить</label><input class="test-input" v-model="customForm.playerHost" placeholder="напр. moonanime.art"><div class="hint">Порожньо — будь-який iframe, крім трейлерів.</div></div>
+                                            <div class="cb-field"><label>Referer для відтворення</label><input class="test-input" v-model="customForm.referer" placeholder="порожньо — адреса плеєра"></div>
+                                        </div>
+
+                                        <div v-if="customErrors.length" style="margin-top:12px; color:var(--err); font-size:13px;"><div v-for="e in customErrors">• {{ e }}</div></div>
+
+                                        <div style="display:flex; gap:10px; margin-top:16px;">
+                                            <button class="btn btn-success" @click="saveCustom"><i class="fa-solid fa-floppy-disk"></i> Зберегти</button>
+                                            <button class="btn" @click="customForm = null; customTestResult = null;"><i class="fa-solid fa-xmark"></i> Скасувати</button>
+                                        </div>
+
+                                        <h4 style="margin:20px 0 8px;">Перевірити на одному фільмі (у базу не пишеться)</h4>
+                                        <div class="cb-grid">
+                                            <div class="cb-field"><label>Сайт</label><select class="test-input" v-model="customTest.domain"><option v-for="s in customSitesList" :value="s">{{ s }}</option></select></div>
+                                            <div class="cb-field"><label>Назва</label><input class="test-input" v-model="customTest.title" placeholder="Венздей"></div>
+                                            <div class="cb-field"><label>Оригінальна назва</label><input class="test-input" v-model="customTest.orig" placeholder="Wednesday"></div>
+                                            <div class="cb-field"><label>Рік</label><input class="test-input" type="number" v-model.number="customTest.year"></div>
+                                            <div class="cb-field"><label>IMDb</label><input class="test-input" v-model="customTest.imdb" placeholder="tt13443470"></div>
+                                            <div class="cb-field"><label>TMDB</label><input class="test-input" v-model="customTest.tmdb" placeholder="119051"></div>
+                                            <div class="cb-field"><label>Тип</label><select class="test-input" v-model="customTest.isTv"><option :value="false">Фільм</option><option :value="true">Серіал</option></select></div>
+                                        </div>
+                                        <button class="btn btn-blue" style="margin-top:10px;" @click="testCustom" :disabled="customTesting"><i class="fa-solid" :class="customTesting ? 'fa-spinner fa-spin' : 'fa-flask'"></i> Перевірити</button>
+                                        <div v-if="customTestResult" style="margin-top:10px;">
+                                            <div v-if="customTestResult.errors" style="color:var(--err); font-size:13px;"><div v-for="e in customTestResult.errors">• {{ e }}</div></div>
+                                            <div v-else>
+                                                <strong :class="customTestResult.found ? 'text-ok' : 'text-err'">{{ customTestResult.found ? '✅ Знайдено' : '❌ Не знайдено' }}</strong>
+                                                <div v-if="customTestResult.page" style="font-size:12px;">Сторінка: <a :href="customTestResult.page" target="_blank" class="id-link">{{ customTestResult.page }}</a></div>
+                                                <div v-if="customTestResult.iframe" style="font-size:12px;">Плеєр: {{ customTestResult.iframe }}</div>
+                                                <div class="cb-trace" style="margin-top:6px;"><div v-for="l in customTestResult.trace">{{ l }}</div><div v-if="customTestResult.data" style="margin-top:6px; color:var(--text-muted);">Дані: {{ customTestResult.data }}</div></div>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -1579,9 +1684,20 @@ namespace KMM.Harvester.Controllers
                             urlStatuses: {},
                             domainsData: {},
                             openDomains: {},
-                            balancerList: ['Tortuga', 'ASHDI', 'Hdvbua', 'UAflix', 'Franko', 'CisSedici', 'MoviesTape', 'Teleportal', '1plus1', 'VidLink', 'Liveam', 'DTube']
+                            balancerList: ['Tortuga', 'ASHDI', 'Hdvbua', 'UAflix', 'Franko', 'CisSedici', 'MoviesTape', 'Teleportal', '1plus1', 'VidLink', 'Liveam', 'DTube'],
+                            customBalancers: [],
+                            customForm: null,
+                            customOriginal: '',
+                            customSitesText: '',
+                            customErrors: [],
+                            customTest: { domain: '', title: '', orig: '', year: new Date().getFullYear(), imdb: '', tmdb: '', isTv: false },
+                            customTestResult: null,
+                            customTesting: false
                         },
                         computed: {
+                            customSitesList() {
+                                return (this.customSitesText || '').split(/[\n,]+/).map(x => x.trim()).filter(x => x);
+                            },
                             filteredFinder() {
                                 const order = { can_add: 0, needs_extractor: 1, no_player: 2, known: 3, not_ukrainian: 4, unreachable: 5, error: 6 };
                                 let list = this.finderResults.filter(c => {
@@ -1776,13 +1892,21 @@ namespace KMM.Harvester.Controllers
                                     case 'Liveam': return `https://liveam.tv/redicon.ico`;
                                     case 'Teleportal': return `https://teleportal.ua/favicon.ico`;
                                     case '1plus1': return `https://1plus1.video/static/img/favicon_48x48.ico`;
-                                    default: return '';
+                                    default: {
+                                        let cb = this.customBalancers.find(x => x.name === provider);
+                                        if (!cb) return '';
+                                        if (cb.icon) return cb.icon;
+                                        let host = ((cb.sites || [])[0] || '').replace(/^https?:\/\//i, '').split('/')[0];
+                                        return host ? `https://icons.duckduckgo.com/ip3/${host}.ico` : '';
+                                    }
                                 }
                             },
                             getProviderIcon(provider) {
                                 return `<img src="${this.getProviderIconOnlyUrl(provider)}" width="14" height="14" style="border-radius:2px; vertical-align:middle; margin-right:4px;">`;
                             },
                             getBalancerCategory(balancer) {
+                                let cb = this.customBalancers.find(x => x.name === balancer);
+                                if (cb) return cb.category;
                                 var ua = ['Teleportal', '1plus1', 'VidLink', 'Liveam', 'DTube'];
                                 var anime = ['Kodik', 'Anixart', 'AnimeLib', 'Shikimori'];
                                 if (ua.includes(balancer)) return 'ua';
@@ -1906,8 +2030,82 @@ namespace KMM.Harvester.Controllers
                                 let res = await fetch('/harvester/api/settings');
                                 let json = await res.json();
                                 if(!json["UAkinoTV"]) json["UAkinoTV"] = { "enable_balancer": false, "hide_others": false };
+                                await this.loadCustom();
                                 this.settingsData = json;
                                 this.loadDomains();
+                            },
+                            async loadCustom() {
+                                try {
+                                    let r = await fetch('/harvester/api/custom');
+                                    if (r.ok) this.customBalancers = await r.json();
+                                    for (let b of this.customBalancers) if (!this.balancerList.includes(b.name)) this.balancerList.push(b.name);
+                                } catch (e) { }
+                            },
+                            emptyCustom() {
+                                return { name: '', displayName: '', icon: '', category: 'world', sites: [], searchMode: 'dle_post', searchUrl: '', searchByImdb: false, searchByTitle: true, resultLinkRegex: '', matchRule: 'imdb_or_title', playerHost: '', playerMode: 'iframe_playerjs', referer: '' };
+                            },
+                            newCustom(prefill) {
+                                this.customForm = Object.assign(this.emptyCustom(), prefill || {});
+                                this.customOriginal = '';
+                                this.customSitesText = (this.customForm.sites || []).join('\n');
+                                this.customErrors = []; this.customTestResult = null;
+                                this.customTest.domain = (this.customForm.sites || [])[0] || '';
+                            },
+                            editCustom(b) {
+                                this.customForm = Object.assign(this.emptyCustom(), JSON.parse(JSON.stringify(b)));
+                                this.customOriginal = b.name;
+                                this.customSitesText = (b.sites || []).join('\n');
+                                this.customErrors = []; this.customTestResult = null;
+                                this.customTest.domain = (b.sites || [])[0] || '';
+                            },
+                            customPayload() {
+                                let b = Object.assign({}, this.customForm);
+                                b.sites = this.customSitesList;
+                                return b;
+                            },
+                            async saveCustom() {
+                                let res = await fetch('/harvester/api/custom/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ original: this.customOriginal, balancer: this.customPayload() }) });
+                                let j = await res.json();
+                                if (!j.success) { this.customErrors = j.errors || ['Не збережено']; return; }
+                                this.customForm = null; this.customErrors = []; this.customTestResult = null;
+                                await this.loadSettings();
+                            },
+                            async deleteCustom(b) {
+                                if (!confirm(`Видалити балансер ${b.displayName}? Знайдене ним у базі лишиться, доки не очистите балансер.`)) return;
+                                let fd = new FormData(); fd.append('name', b.name);
+                                await fetch('/harvester/api/custom/delete', { method: 'POST', body: fd });
+                                await this.loadSettings();
+                            },
+                            async testCustom() {
+                                this.customTesting = true; this.customTestResult = null;
+                                try {
+                                    let body = Object.assign({ balancer: this.customPayload() }, this.customTest);
+                                    if (!body.domain) body.domain = this.customSitesList[0] || '';
+                                    let res = await fetch('/harvester/api/custom/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+                                    let j = await res.json();
+                                    this.customTestResult = j.success ? j : { errors: j.errors || ['Помилка'] };
+                                } catch (e) { this.customTestResult = { errors: [String(e)] }; }
+                                this.customTesting = false;
+                            },
+                            createCustomFromFinder(c) {
+                                let host = (c.domain || '').replace(/^https?:\/\//i, '').split('/')[0];
+                                let base = host.split('.').filter(x => x !== 'www')[0] || 'site';
+                                let name = base.replace(/[^a-z0-9]/gi, '');
+                                name = /^[a-z]/i.test(name) ? name.charAt(0).toUpperCase() + name.slice(1) : 'X' + name;
+                                let player = (c.players || []).find(p => !p.configKey) || (c.players || [])[0];
+                                let prefill = {
+                                    name: name.substring(0, 24), displayName: host, sites: [host],
+                                    searchByImdb: !!c.searchByImdb, searchByTitle: c.searchByTitle !== false || !c.searchByImdb,
+                                    matchRule: c.yearOnPage ? 'imdb_or_title' : 'imdb_or_title',
+                                    playerHost: player ? (player.host || '') : ''
+                                };
+                                if (c.searchUrlTemplate && (c.engine || '').toLowerCase() !== 'dle') {
+                                    prefill.searchMode = 'url';
+                                    prefill.searchUrl = c.searchUrlTemplate;
+                                }
+                                this.changeTab('settings');
+                                this.activeSettingTab = 'custom';
+                                this.newCustom(prefill);
                             },
                             async loadDomains() {
                                 try {
@@ -2381,6 +2579,7 @@ namespace KMM.Harvester.Controllers
             SyncSearch("kmm_1plus1", IsEnabled("1plus1"));
             SyncSearch("kmm_liveam", IsEnabled("Liveam"));
             SyncSearch("kmm_teleportal", IsEnabled("Teleportal"));
+            foreach (var cb in CustomBalancers.All) CustomBalancers.SyncSearch(cb.Name, IsEnabled(cb.Name));
 
             return Json(new { success = true });
         }

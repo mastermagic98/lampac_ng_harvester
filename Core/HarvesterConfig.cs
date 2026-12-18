@@ -75,6 +75,7 @@ namespace KMM.Harvester.Core
                                     }
                                 }
                             }
+                            CustomBalancers.EnsureInConfig(loaded);
                             Sites = loaded;
                         } else { Sites = defaultSites; Save(); }
                     } catch { Sites = defaultSites; Save(); }

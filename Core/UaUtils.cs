@@ -40,6 +40,8 @@ namespace KMM.Harvester.Core
         public static string TryGenerateSubtitle(string videoUrl) { var match = Regex.Match(videoUrl ?? "", @"_([0-9]{5,7})/"); return match.Success ? $"[Українські]https://tortuga.tw/player/subtitle/{match.Groups[1].Value}_ua.vtt" : null; }
 
         public static string GetFavicon(string provider) {
+            var custom = CustomBalancers.Find(provider);
+            if (custom != null) return custom.GetIcon();
             if (provider.Contains("Tortuga", StringComparison.OrdinalIgnoreCase)) return "https://tortuga.tw/favicon.ico";
             if (provider.Contains("ASHDI", StringComparison.OrdinalIgnoreCase)) return "https://ilovekino.online/favicon.ico";
             if (provider.Contains("UAflix", StringComparison.OrdinalIgnoreCase)) return "https://uafix.net/favicon-32x32.png";
