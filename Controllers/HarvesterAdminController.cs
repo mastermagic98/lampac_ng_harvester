@@ -526,6 +526,9 @@ namespace KMM.Harvester.Controllers
                     .tv-ok{color:#34d399;}
                     .tv-warn{color:#facc15;}
                     .tv-dim{color:var(--text-faint);}
+                    .tv-toggle{cursor:pointer;user-select:none;}
+                    .tv-toggle:hover span{color:var(--accent);}
+                    .tv-caret{font-size:9px;margin-left:3px;width:auto !important;}
                     .tv-seasons{display:flex;flex-wrap:wrap;gap:3px;max-width:190px;}
                     .tv-chip{font-size:10px;padding:1px 5px;border-radius:4px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-muted);font-family:var(--font-mono);}
                     .tv-chip.have{border-color:rgba(16,185,129,0.45);color:#34d399;}
@@ -1685,9 +1688,10 @@ namespace KMM.Harvester.Controllers
                     }
                     Vue.component('tv-status', {
                         props: ['item'],
+                        data() { return { open: false }; },
                         computed: {
                             t() { return tvSummary(this.item); },
-                            chips() { return this.t.seasonList.slice(0, 12); }
+                            chips() { return this.t.seasonList; }
                         },
                         methods: {
                             plural: tvPlural,
@@ -1696,13 +1700,13 @@ namespace KMM.Harvester.Controllers
                         template: `
                             <div class="tv-card">
                                 <span class="status-item" :class="t.cls" style="min-width:110px;"><i :class="t.icon"></i>{{ t.label }}</span>
-                                <div class="tv-line" v-if="t.seasons">
+                                <div class="tv-line" v-if="t.seasons" :class="{ 'tv-toggle': t.seasonList.length > 0 }" @click="t.seasonList.length && (open = !open)" :title="t.seasonList.length ? (open ? 'Сховати сезони' : 'Показати серії по сезонах') : ''">
                                     <i class="fa-solid fa-layer-group"></i>
-                                    <span><b>{{ t.seasons }}</b> {{ plural(t.seasons, 'сезон', 'сезони', 'сезонів') }}<template v-if="t.episodes"> · <b>{{ t.episodes }}</b> {{ plural(t.episodes, 'серія', 'серії', 'серій') }}</template></span>
+                                    <span><b>{{ t.seasons }}</b> {{ plural(t.seasons, 'сезон', 'сезони', 'сезонів') }}<template v-if="t.episodes"> · <b>{{ t.episodes }}</b> {{ plural(t.episodes, 'серія', 'серії', 'серій') }}</template>
+                                        <i v-if="t.seasonList.length" class="fa-solid tv-caret" :class="open ? 'fa-chevron-up' : 'fa-chevron-down'"></i></span>
                                 </div>
-                                <div class="tv-seasons" v-if="chips.length > 1">
+                                <div class="tv-seasons" v-if="open && chips.length">
                                     <span v-for="s in chips" :key="s.num" class="tv-chip" :class="{ have: t.haveS >= s.num }" :title="'Сезон ' + s.num + ': ' + s.count + ' ' + plural(s.count, 'серія', 'серії', 'серій') + (t.haveS >= s.num ? ' (є на сайтах)' : '')">S{{ s.num }}·{{ s.count }}</span>
-                                    <span v-if="t.seasonList.length > chips.length" class="tv-chip">+{{ t.seasonList.length - chips.length }}</span>
                                 </div>
                                 <div class="tv-line" v-if="t.lastS" :title="t.lastDate ? 'Вийшла ' + date(t.lastDate) : ''">
                                     <i class="fa-solid fa-clock-rotate-left"></i>
@@ -1713,9 +1717,9 @@ namespace KMM.Harvester.Controllers
                                     <span>Наступна: <b>S{{ t.nextS }}E{{ t.nextE }}</b> <span class="tv-dim">{{ date(t.nextDate) }}</span></span>
                                 </div>
                                 <div class="tv-line" :class="t.behind ? 'tv-warn' : t.upToDate ? 'tv-ok' : 'tv-dim'"
-                                     title="Найбільше сезонів і серій у сезоні, які знайшли балансери (оновлюється, коли серіал відкривають у Lampa).">
+                                     title="Скільки сезонів знайшли балансери і скільки серій у найдовшому з них. Оновлюється, коли серіал відкривають у Lampa.">
                                     <i class="fa-solid" :class="t.behind ? 'fa-triangle-exclamation' : t.upToDate ? 'fa-check' : 'fa-globe'"></i>
-                                    <span v-if="t.haveS">На сайтах: {{ t.haveS }} {{ plural(t.haveS, 'сезон', 'сезони', 'сезонів') }}<template v-if="t.haveE">, до {{ t.haveE }} сер.</template><template v-if="t.behind"> — не всі</template></span>
+                                    <span v-if="t.haveS">На сайтах: {{ t.haveS }} {{ plural(t.haveS, 'сезон', 'сезони', 'сезонів') }}<template v-if="t.haveE"> (найдовший — {{ t.haveE }} {{ plural(t.haveE, 'серія', 'серії', 'серій') }})</template><template v-if="t.behind"> — не всі</template></span>
                                     <span v-else>На сайтах: ще невідомо</span>
                                 </div>
                             </div>`
