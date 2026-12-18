@@ -1691,7 +1691,7 @@ namespace KMM.Harvester.Controllers
                         data() { return { open: false }; },
                         computed: {
                             t() { return tvSummary(this.item); },
-                            chips() { return this.t.seasonList; }
+                            hasDetails() { return !!(this.t.seasons || this.t.lastS || this.t.nextSeason); }
                         },
                         methods: {
                             plural: tvPlural,
@@ -1699,27 +1699,31 @@ namespace KMM.Harvester.Controllers
                         },
                         template: `
                             <div class="tv-card">
-                                <span class="status-item" :class="t.cls" style="min-width:110px;"><i :class="t.icon"></i>{{ t.label }}</span>
-                                <div class="tv-line" v-if="t.seasons" :class="{ 'tv-toggle': t.seasonList.length > 0 }" @click="t.seasonList.length && (open = !open)" :title="t.seasonList.length ? (open ? 'Сховати сезони' : 'Показати серії по сезонах') : ''">
-                                    <i class="fa-solid fa-layer-group"></i>
-                                    <span><b>{{ t.seasons }}</b> {{ plural(t.seasons, 'сезон', 'сезони', 'сезонів') }}<template v-if="t.episodes"> · <b>{{ t.episodes }}</b> {{ plural(t.episodes, 'серія', 'серії', 'серій') }}</template>
-                                        <i v-if="t.seasonList.length" class="fa-solid tv-caret" :class="open ? 'fa-chevron-up' : 'fa-chevron-down'"></i></span>
-                                </div>
-                                <div class="tv-seasons" v-if="open && chips.length">
-                                    <span v-for="s in chips" :key="s.num" class="tv-chip" :title="'Сезон ' + s.num + ': ' + s.count + ' ' + plural(s.count, 'серія', 'серії', 'серій')">S{{ s.num }}·{{ s.count }}</span>
-                                </div>
-                                <div class="tv-line" v-if="t.lastS" :title="t.lastDate ? 'Вийшла ' + date(t.lastDate) : ''">
-                                    <i class="fa-solid fa-clock-rotate-left"></i>
-                                    <span>Остання: <b>S{{ t.lastS }}E{{ t.lastE }}</b> <span class="tv-dim" v-if="t.lastDate">{{ date(t.lastDate) }}</span></span>
-                                </div>
-                                <div class="tv-line" v-if="t.nextS && t.nextE && t.nextDate && t.nextS !== t.nextSeason">
-                                    <i class="fa-regular fa-calendar"></i>
-                                    <span>Наступна серія: <b>S{{ t.nextS }}E{{ t.nextE }}</b> <span class="tv-dim">{{ date(t.nextDate) }}</span></span>
-                                </div>
-                                <div class="tv-line tv-ok" v-if="t.state === 'running' && t.nextSeason">
-                                    <i class="fa-regular fa-calendar-plus"></i>
-                                    <span>Сезон {{ t.nextSeason }}: <b v-if="t.nextSeasonDate">{{ date(t.nextSeasonDate) }}</b><template v-else>дата ще невідома</template></span>
-                                </div>
+                                <span class="status-item tv-toggle" :class="t.cls" style="min-width:110px;" @click="hasDetails && (open = !open)" :title="hasDetails ? (open ? 'Сховати подробиці' : 'Показати сезони, серії й дати') : ''">
+                                    <i :class="t.icon"></i>{{ t.label }}
+                                    <i v-if="hasDetails" class="fa-solid tv-caret" :class="open ? 'fa-chevron-up' : 'fa-chevron-down'" style="margin-left:auto;"></i>
+                                </span>
+                                <template v-if="open">
+                                    <div class="tv-line" v-if="t.seasons">
+                                        <i class="fa-solid fa-layer-group"></i>
+                                        <span><b>{{ t.seasons }}</b> {{ plural(t.seasons, 'сезон', 'сезони', 'сезонів') }}<template v-if="t.episodes"> · <b>{{ t.episodes }}</b> {{ plural(t.episodes, 'серія', 'серії', 'серій') }}</template></span>
+                                    </div>
+                                    <div class="tv-seasons" v-if="t.seasonList.length">
+                                        <span v-for="s in t.seasonList" :key="s.num" class="tv-chip" :title="'Сезон ' + s.num + ': ' + s.count + ' ' + plural(s.count, 'серія', 'серії', 'серій')">S{{ s.num }}·{{ s.count }}</span>
+                                    </div>
+                                    <div class="tv-line" v-if="t.lastS">
+                                        <i class="fa-solid fa-clock-rotate-left"></i>
+                                        <span>Остання: <b>S{{ t.lastS }}E{{ t.lastE }}</b> <span class="tv-dim" v-if="t.lastDate">{{ date(t.lastDate) }}</span></span>
+                                    </div>
+                                    <div class="tv-line" v-if="t.nextS && t.nextE && t.nextDate && t.nextS !== t.nextSeason">
+                                        <i class="fa-regular fa-calendar"></i>
+                                        <span>Наступна серія: <b>S{{ t.nextS }}E{{ t.nextE }}</b> <span class="tv-dim">{{ date(t.nextDate) }}</span></span>
+                                    </div>
+                                    <div class="tv-line tv-ok" v-if="t.state === 'running' && t.nextSeason">
+                                        <i class="fa-regular fa-calendar-plus"></i>
+                                        <span>Сезон {{ t.nextSeason }}: <b v-if="t.nextSeasonDate">{{ date(t.nextSeasonDate) }}</b><template v-else>дата ще невідома</template></span>
+                                    </div>
+                                </template>
                             </div>`
                     });
                     Vue.component('site-domains', {
