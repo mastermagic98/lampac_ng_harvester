@@ -35,6 +35,7 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
             new BalancerFingerprint { Name = "Franko", ConfigKey = "Franko", Direct = true, Hosts = new[] { "franko.uacdn", "uacdn.online" } },
             new BalancerFingerprint { Name = "UAflix (vod)", ConfigKey = "UAflix", Hosts = new[] { "uafix.net/vod", "zetvideo." } },
             new BalancerFingerprint { Name = "MoviesTape", ConfigKey = "MoviesTape", Hosts = new[] { "moviestape." } },
+            new BalancerFingerprint { Name = "BamBoo", ConfigKey = "BamBoo", Direct = true, Hosts = new[] { "hls.bambooua", "friends.bambooua" } },
             // Без екстрактора.
             new BalancerFingerprint { Name = "Kodik", Hosts = new[] { "kodik.", "kodikapi", "aniqit." } },
             new BalancerFingerprint { Name = "Alloha", Hosts = new[] { "alloha.", "alloeclub", "allohalive", "thealloha" } },
@@ -47,6 +48,9 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
             new BalancerFingerprint { Name = "Vidsrc", Hosts = new[] { "vidsrc.", "vidlink.", "embed.su", "2embed" } },
             new BalancerFingerprint { Name = "Moonwalk-like", Hosts = new[] { "moonwalk.", "mastarti" } },
             new BalancerFingerprint { Name = "UMT", Hosts = new[] { "umt-player", "umtvplayer" } },
+            // Аніме-плеєри: MoonAnime потребує браузера (Playwright), тому екстрактора немає.
+            new BalancerFingerprint { Name = "MoonAnime", Hosts = new[] { "moonanime.", "mooncdn." } },
+            new BalancerFingerprint { Name = "Fenix", Hosts = new[] { "fenixplay." } },
         };
 
         /// <summary>Адреси, які не є плеєрами фільму (трейлери, реклама, соцмережі).</summary>

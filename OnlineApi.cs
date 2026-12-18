@@ -39,6 +39,10 @@ namespace KMM.Harvester
                 if (ModInit.OnePlusOneSettings != null) ModInit.OnePlusOneSettings.enable = false;
                 if (ModInit.LiveamSettings != null) ModInit.LiveamSettings.enable = false;
                 if (ModInit.TeleportalSettings != null) ModInit.TeleportalSettings.enable = false;
+                if (ModInit.UAFilmSettings != null) ModInit.UAFilmSettings.enable = false;
+                if (ModInit.AnimeONSettings != null) ModInit.AnimeONSettings.enable = false;
+                if (ModInit.MikaiSettings != null) ModInit.MikaiSettings.enable = false;
+                if (ModInit.BamBooSettings != null) ModInit.BamBooSettings.enable = false;
 
                 if (ModInit.UAkinoTVSettings != null) {
                     ModInit.UAkinoTVSettings.enable = true;
@@ -79,6 +83,17 @@ namespace KMM.Harvester
             AddIfEnabled(ModInit.OnePlusOneSettings, "kmm_1plus1", "1plus1");
             AddIfEnabled(ModInit.LiveamSettings, "kmm_liveam", "Liveam");
             AddIfEnabled(ModInit.TeleportalSettings, "kmm_teleportal", "Teleportal");
+            AddIfEnabled(ModInit.UAFilmSettings, "kmm_uafilm", "UAFilm");
+
+            // Розділ «Аніме»: українське аніме — лише для аніме-карток, дорами BamBoo — для азійських.
+            string lang = (args?.original_language ?? "").Split('|')[0].Trim().ToLowerInvariant();
+            bool asian = lang is "ja" or "ko" or "zh" or "cn" or "th" or "vi" or "tl";
+            if (args != null && args.isanime) {
+                AddIfEnabled(ModInit.AnimeONSettings, "kmm_animeon", "AnimeON");
+                AddIfEnabled(ModInit.MikaiSettings, "kmm_mikai", "Mikai");
+            }
+            if (args != null && (args.isanime || asian))
+                AddIfEnabled(ModInit.BamBooSettings, "kmm_bamboo", "BamBoo");
 
             return online;
         }

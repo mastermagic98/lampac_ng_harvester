@@ -39,12 +39,13 @@ namespace KMM.Harvester.SearchEngine
             _deadSites.Clear();
         }
 
+        /// <summary>Балансери розділу «Аніме» (аніме й азійські дорами). Перші три мають екстрактори.</summary>
+        public static readonly string[] AnimeBalancers = { "AnimeON", "Mikai", "BamBoo", "Kodik", "Anixart", "AnimeLib", "Shikimori" };
+
         public static string GetBalancerCategory(string balancer) {
             var ua = new[] { "Teleportal", "1plus1", "VidLink", "Liveam", "DTube" };
-            var anime = new[] { "Kodik", "Anixart", "AnimeLib", "Shikimori" };
-
             if (ua.Contains(balancer, StringComparer.OrdinalIgnoreCase)) return "ua";
-            if (anime.Contains(balancer, StringComparer.OrdinalIgnoreCase)) return "anime";
+            if (AnimeBalancers.Contains(balancer, StringComparer.OrdinalIgnoreCase)) return "anime";
             return "world";
         }
 
@@ -94,6 +95,65 @@ namespace KMM.Harvester.SearchEngine
         private static string RemoveSuffix(string input) {
             if (string.IsNullOrWhiteSpace(input)) return input;
             return Regex.Replace(input, @"\s+(?:\d+|I{1,3}|IV|VI{1,3}|IX|X)$", "", RegexOptions.IgnoreCase).Trim();
+        }
+
+        /// <summary>
+        /// Розділ «Аніме»: AnimeON і Mikai (українське аніме, плеєр Ashdi) — лише для анімації;
+        /// BamBoo (азійські дорами українською) — для будь-якого тайтлу цього розділу.
+        /// Сайт, що не відповідає (5xx/403/Cloudflare), ставимо на паузу і не пишемо NOT_FOUND.
+        /// </summary>
+        private static async Task<bool> SearchAnimeAsync(HttpClient client, Dictionary<string, Dictionary<string, bool>> activeSites, string title, string origTitle, int year, long tmdbId, bool isTv, string imdbId, bool animation, string targetBalancer)
+        {
+            var providers = new List<string>();
+            if (animation) { providers.Add("AnimeON"); providers.Add("Mikai"); }
+            providers.Add("BamBoo");
+            providers = providers.Where(p => IsSiteActive(p, activeSites) && (string.IsNullOrEmpty(targetBalancer) || p.Equals(targetBalancer, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (providers.Count == 0) return false;
+
+            // Англійська назва та IMDb з TMDB: японські/корейські оригінальні назви джерела часто не знаходять.
+            var q = new Extractors.Anime.AnimeQuery { Title = title, OrigTitle = origTitle, ImdbId = imdbId, Year = year, IsTv = isTv };
+            if (tmdbId > 0) {
+                try {
+                    var en = JObject.Parse(await client.GetStringAsync($"https://api.themoviedb.org/3/{(isTv ? "tv" : "movie")}/{tmdbId}?api_key=4ef0d7355d9ffb5151e987764708ce96&language=en-US&append_to_response=external_ids"));
+                    q.EnTitle = isTv ? en["name"]?.ToString() : en["title"]?.ToString();
+                    if (string.IsNullOrEmpty(q.ImdbId)) q.ImdbId = en["external_ids"]?["imdb_id"]?.ToString();
+                    if (string.IsNullOrEmpty(q.OrigTitle)) q.OrigTitle = isTv ? en["original_name"]?.ToString() : en["original_title"]?.ToString();
+                } catch { }
+            }
+            if (q.ImdbId != null && !q.ImdbId.StartsWith("tt")) q.ImdbId = null;
+
+            AppLogger.Log($"[СТАРТ] Аніме-пошук '{q.EnTitle ?? q.OrigTitle ?? title}' (ID: {tmdbId}) у: {string.Join(", ", providers)}");
+            bool any = false;
+            foreach (var providerName in providers) {
+                var entry = HarvesterDB.GetEntry(tmdbId, isTv);
+                if (entry != null && entry.Balancers.TryGetValue(providerName, out var have)) {
+                    if (have != "NOT_FOUND") { any = true; continue; }
+                    if ((DateTime.Now - entry.UpdatedAt).TotalDays < 7) continue;
+                }
+
+                bool found = false, attempted = false;
+                foreach (var siteKey in GetActiveSiteKeys(activeSites, providerName)) {
+                    if (found) break;
+                    string domain = await HarvesterDomains.ResolveAsync(siteKey, IsDomainDead, force: !string.IsNullOrEmpty(targetBalancer));
+                    if (string.IsNullOrEmpty(domain)) continue;
+                    if (!string.IsNullOrEmpty(targetBalancer)) _deadSites.TryRemove(domain, out _);
+                    else if (IsDomainDead(domain)) continue;
+                    if (IsCoolingDown(domain)) continue;
+
+                    try {
+                        if (providerName == "AnimeON") found = await new Extractors.Anime.AnimeOnExtractor(client).ExtractAsync(domain, q, tmdbId);
+                        else if (providerName == "Mikai") found = await new Extractors.Anime.MikaiExtractor(client).ExtractAsync(domain, q, tmdbId);
+                        else if (providerName == "BamBoo") found = await new Extractors.Anime.BamBooExtractor(client).ExtractAsync(domain, q, tmdbId);
+                        attempted = true;
+                    }
+                    catch (Extractors.Anime.SourceDownException ex) { AppLogger.Log($"[{providerName}] ⚠️ {domain}: {ex.Message}"); MarkDomainDead(domain); }
+                    catch (Exception ex) { AppLogger.Log($"[BruteForcer] ❌ {providerName} Помилка: {ex.Message}"); attempted = true; }
+                }
+
+                if (found) { any = true; AppLogger.Log($"[BruteForcer] ✅ [{providerName}] Успішно отримано контент"); }
+                else if (attempted) HarvesterDB.MarkNotFound(tmdbId, title, year, providerName, isTv);
+            }
+            return any;
         }
 
         public static Task<bool> SearchAsync(string title, string origTitle, int year, long tmdbId, bool isTv, string imdbId, string forceCategory = null, string targetBalancer = null)
@@ -154,6 +214,7 @@ namespace KMM.Harvester.SearchEngine
                 client.DefaultRequestHeaders.Add("Accept-Language", "uk,en;q=0.9");
 
                 bool tmdbIsAnime = false;
+                bool tmdbIsAnimation = false;
                 bool tmdbIsUaLocal = false;
                 bool ignoreBlocks = forceCategory == "ignore_blocks";
 
@@ -196,6 +257,7 @@ namespace KMM.Harvester.SearchEngine
                         }
 
                         bool isAnimation = genres != null && genres.Any(g => g["id"]?.Value<int>() == 16);
+                        tmdbIsAnimation = isAnimation;
                         if (isAnimation && originalLanguage == "ja") tmdbIsAnime = true;
 
                         if (originalLanguage == "uk" || (originCountries != null && originCountries.Any(c => c.ToString() == "UA"))) tmdbIsUaLocal = true;
@@ -221,7 +283,11 @@ namespace KMM.Harvester.SearchEngine
                     isUaLocal = false;
                 }
 
-                if (isAnime) return false;
+                if (isAnime) {
+                    // Аніме (і корейські/японські дорами) — окремі джерела розділу «Аніме».
+                    bool animation = tmdbIsAnimation || forceCategory == "anime";
+                    return await SearchAnimeAsync(client, activeSites, title, origTitle, year, tmdbId, isTv, imdbId, animation, targetBalancer);
+                }
 
                 string cleanTitle = Regex.Replace((title ?? "").ToLower(), @"[^\w\sа-яієїґ]", "").Trim();
                 string t1 = title?.Trim(), t2 = origTitle?.Trim();
@@ -350,13 +416,14 @@ namespace KMM.Harvester.SearchEngine
                     var frankoExtractor = new FrankoExtractor(client);
                     var cisSediciExtractor = new CisSediciExtractor(client);
                     var moviesTapeExtractor = new MoviesTapeExtractor(client);
+                    var uafilmExtractor = new UafilmExtractor(client);
 
                     // Лише балансери, для яких є екстрактор нижче: UAkinoTV (віртуальний) і службові ключі сюди не потрапляють.
-                    var worldExtractable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ASHDI", "Hdvbua", "Tortuga", "UAflix", "Franko", "CisSedici", "MoviesTape" };
+                    var worldExtractable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ASHDI", "Hdvbua", "Tortuga", "UAflix", "Franko", "CisSedici", "MoviesTape", "UAFilm" };
                     var worldBalancers = activeSites.Where(b =>
                         worldExtractable.Contains(b.Key) &&
                         b.Key != "Teleportal" && b.Key != "1plus1" && b.Key != "VidLink" && b.Key != "Liveam" && b.Key != "DTube" &&
-                        b.Key != "Kodik" && b.Key != "Anixart" && b.Key != "AnimeLib" && b.Key != "Shikimori" &&
+                        !AnimeBalancers.Contains(b.Key, StringComparer.OrdinalIgnoreCase) &&
                         IsSiteActive(b.Key, activeSites)
                     ).Select(b => b.Key).ToList();
 
@@ -403,6 +470,7 @@ namespace KMM.Harvester.SearchEngine
                                 else if (providerName.Equals("Franko", StringComparison.OrdinalIgnoreCase)) await frankoExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
                                 else if (providerName.Equals("CisSedici", StringComparison.OrdinalIgnoreCase)) await cisSediciExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
                                 else if (providerName.Equals("MoviesTape", StringComparison.OrdinalIgnoreCase)) await moviesTapeExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
+                                else if (providerName.Equals("UAFilm", StringComparison.OrdinalIgnoreCase) && !queryStr.StartsWith("tt")) await uafilmExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId);
                             }
 
                             try {

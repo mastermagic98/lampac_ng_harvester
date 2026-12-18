@@ -178,5 +178,25 @@
     "Imdb": "tt7846844",
     "Category": "world",
     "targetSite": "uaserials.fm"
+  },
+  {
+    "Title": "Фрірен: після кінця пригоди",
+    "Orig": "葬送のフリーレン",
+    "Year": 2023,
+    "Tmdb": 209867,
+    "IsTv": true,
+    "Imdb": "tt22248376",
+    "Category": "anime",
+    "targetSite": ""
+  },
+  {
+    "Title": "Життя на Марсі",
+    "Orig": "라이프 온 마스",
+    "Year": 2018,
+    "Tmdb": 79407,
+    "IsTv": true,
+    "Imdb": "",
+    "Category": "anime",
+    "targetSite": "bambooua.com"
   }
 ]
