@@ -185,12 +185,8 @@ namespace KMM.Harvester.Controllers
             return defaultReferer;
         }
 
-        private string GetProviderIconUrl(string providerName) => UaUtils.GetFavicon(providerName);
-
-        private string BuildQualityLabel(string providerName, string providerIcon, string quality) {
-            string iconHtml = string.IsNullOrEmpty(providerIcon) ? "" : $"<img src='{providerIcon}' class='harv-ico' style='width:14px;height:14px;margin-right:4px;border-radius:2px;'>";
-            return $"<span style='color:#ffbb00;font-weight:bold;font-size:14px;display:inline-flex;align-items:center;'>{iconHtml}{providerName}</span><span class='online-prestige-split' style='margin:0 5px;'>●</span>{quality}";
-        }
+        // Підпис якості — лише текст: плагін Online екранує поле якості, тож HTML показувався б як сирий код.
+        private static string BuildQualityLabel(string providerName, string quality) => $"{providerName} · {quality}";
 
         private string GetCleanVoiceName(string voiceName) {
             if (string.IsNullOrWhiteSpace(voiceName) || voiceName == "За замовчуванням" || voiceName.ToLower() == "неизвестно" || voiceName.ToLower() == "невідомо") return " ";
@@ -258,30 +254,30 @@ namespace KMM.Harvester.Controllers
             return fallbackUrl;
         }
 
-        private (string finalStreamUrl, StreamQualityTpl sq, string actionType, string actualReferer) ProcessVideoUrl(string fileUrl, string providerName, string pIconUrl, string defaultReferer, string title) {
+        private (string finalStreamUrl, StreamQualityTpl sq, string actionType, string actualReferer) ProcessVideoUrl(string fileUrl, string providerName, string defaultReferer, string title) {
             var sq = new StreamQualityTpl(); string finalStreamUrl = ""; string actionType = "play"; string mainReferer = defaultReferer;
             string host = Request.Scheme + "://" + Request.Host.Value;
             fileUrl = Regex.Replace(fileUrl, "^\\{[^}]+\\}", "").Trim();
             if (fileUrl.StartsWith("//")) fileUrl = "https:" + fileUrl;
             if (!fileUrl.Contains("http") && !fileUrl.StartsWith("[")) return ("", sq, "play", mainReferer);
-            if (fileUrl.StartsWith("[YOUTUBE]")) { string ytUrl = fileUrl.Replace("[YOUTUBE]", ""); sq.Append(ytUrl, BuildQualityLabel(providerName, pIconUrl, "Auto")); return (ytUrl, sq, "play", "https://www.youtube.com/"); }
-            if (fileUrl.StartsWith("[FRANKO]")) { string callLink = host + "/harvester/franko/video?info=" + Uri.EscapeDataString(fileUrl.Replace("[FRANKO]", "")) + "&title=" + Uri.EscapeDataString(title) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, pIconUrl, "1080p")); return (callLink, sq, "play", "https://franko.uacdn.online/"); }
-            if (fileUrl.StartsWith("[TELEPORTAL_HASH]")) { string callLink = host + "/harvester/teleportal/play/" + fileUrl.Replace("[TELEPORTAL_HASH]", "") + "/playlist.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, pIconUrl, "Auto")); return (callLink, sq, "play", "https://teleportal.ua/"); }
-            if (fileUrl.StartsWith("[1PLUS1_EMBED]")) { string callLink = host + "/harvester/1plus1/play/" + fileUrl.Replace("[1PLUS1_EMBED]", "") + "/playlist.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, pIconUrl, "Auto")); return (callLink, sq, "play", "https://1plus1.video/"); }
-            if (fileUrl.StartsWith("[UAFLIX_URL]") || fileUrl.StartsWith("[UAFIX_LINK]")) { string callLink = host + "/harvester/zetvideo/video?url=" + Uri.EscapeDataString(fileUrl.Replace("[UAFLIX_URL]", "").Replace("[UAFIX_LINK]", "")) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, pIconUrl, "Auto")); return (callLink, sq, "play", "https://zetvideo.net/"); }
-            if (IsVodMarker(fileUrl)) { string callLink = host + "/harvester/vod/video?u=" + Uri.EscapeDataString(fileUrl) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, pIconUrl, "1080p")); return (callLink, sq, "play", "https://ashdi.vip/"); }
-            if (fileUrl.Contains("zetvideo") && !fileUrl.Contains(".m3u8") && !fileUrl.Contains(".mp4")) { string callLink = host + "/harvester/zetvideo/video?url=" + Uri.EscapeDataString(fileUrl) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, pIconUrl, "Auto")); return (callLink, sq, "play", "https://zetvideo.net/"); }
+            if (fileUrl.StartsWith("[YOUTUBE]")) { string ytUrl = fileUrl.Replace("[YOUTUBE]", ""); sq.Append(ytUrl, BuildQualityLabel(providerName, "Auto")); return (ytUrl, sq, "play", "https://www.youtube.com/"); }
+            if (fileUrl.StartsWith("[FRANKO]")) { string callLink = host + "/harvester/franko/video?info=" + Uri.EscapeDataString(fileUrl.Replace("[FRANKO]", "")) + "&title=" + Uri.EscapeDataString(title) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, "1080p")); return (callLink, sq, "play", "https://franko.uacdn.online/"); }
+            if (fileUrl.StartsWith("[TELEPORTAL_HASH]")) { string callLink = host + "/harvester/teleportal/play/" + fileUrl.Replace("[TELEPORTAL_HASH]", "") + "/playlist.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, "Auto")); return (callLink, sq, "play", "https://teleportal.ua/"); }
+            if (fileUrl.StartsWith("[1PLUS1_EMBED]")) { string callLink = host + "/harvester/1plus1/play/" + fileUrl.Replace("[1PLUS1_EMBED]", "") + "/playlist.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, "Auto")); return (callLink, sq, "play", "https://1plus1.video/"); }
+            if (fileUrl.StartsWith("[UAFLIX_URL]") || fileUrl.StartsWith("[UAFIX_LINK]")) { string callLink = host + "/harvester/zetvideo/video?url=" + Uri.EscapeDataString(fileUrl.Replace("[UAFLIX_URL]", "").Replace("[UAFIX_LINK]", "")) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, "Auto")); return (callLink, sq, "play", "https://zetvideo.net/"); }
+            if (IsVodMarker(fileUrl)) { string callLink = host + "/harvester/vod/video?u=" + Uri.EscapeDataString(fileUrl) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, "1080p")); return (callLink, sq, "play", "https://ashdi.vip/"); }
+            if (fileUrl.Contains("zetvideo") && !fileUrl.Contains(".m3u8") && !fileUrl.Contains(".mp4")) { string callLink = host + "/harvester/zetvideo/video?url=" + Uri.EscapeDataString(fileUrl) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, "Auto")); return (callLink, sq, "play", "https://zetvideo.net/"); }
             if (fileUrl.StartsWith("[")) {
                 foreach (Match m in Regex.Matches(fileUrl, "\\[([^\\]]+)\\]([^,]+)")) {
                     string qUrl = m.Groups[2].Value.Trim(); if (qUrl.StartsWith("//")) qUrl = "https:" + qUrl;
                     string actualRef = GetDynamicReferer(qUrl, defaultReferer); string proxied = SafeHostStreamProxy(qUrl, actualRef);
-                    sq.Append(proxied, BuildQualityLabel(providerName, pIconUrl, m.Groups[1].Value));
+                    sq.Append(proxied, BuildQualityLabel(providerName, m.Groups[1].Value));
                     if (string.IsNullOrEmpty(finalStreamUrl)) { finalStreamUrl = proxied; mainReferer = actualRef; }
                 }
             } else {
                 mainReferer = GetDynamicReferer(fileUrl, defaultReferer); finalStreamUrl = SafeHostStreamProxy(fileUrl, mainReferer);
                 string rawQuality = providerName.Equals("MoviesTape", StringComparison.OrdinalIgnoreCase) ? "SD" : (fileUrl.Contains("2160") || fileUrl.ToLower().Contains("4k") ? "2160p" : (fileUrl.Contains("720") ? "720p" : "1080p"));
-                sq.Append(finalStreamUrl, BuildQualityLabel(providerName, pIconUrl, rawQuality));
+                sq.Append(finalStreamUrl, BuildQualityLabel(providerName, rawQuality));
             }
             return (finalStreamUrl, sq, actionType, mainReferer);
         }
@@ -441,7 +437,7 @@ namespace KMM.Harvester.Controllers
                 if (isSerialArray) return await ProcessNativeSerial(rawData, id, searchTitle, s, e, t, curProvider, source, entry, rjson, host, provQuery);
 
                 StringBuilder htmlResponseBuilder = new StringBuilder(); htmlResponseBuilder.Append("<div class=\"videos__line\">");
-                string baseReferer = GetReferer(curProvider); string pIconUrl = GetProviderIconUrl(curProvider);
+                string baseReferer = GetReferer(curProvider);
                 string itemClass = isTv ? "videos__season" : "videos__movie";
 
 
@@ -457,7 +453,7 @@ namespace KMM.Harvester.Controllers
                         if (!string.IsNullOrEmpty(vFile)) {
                             foreach (var track in ParseTortugaFileString(vFile, vName, vSub)) {
                                 string cleanUrl = track.url.Replace("\\/", "/"); if (string.IsNullOrEmpty(cleanUrl)) continue; if (cleanUrl.StartsWith("//")) cleanUrl = "https:" + cleanUrl;
-                                var mediaInfo = ProcessVideoUrl(cleanUrl, curProvider, pIconUrl, baseReferer, searchTitle);
+                                var mediaInfo = ProcessVideoUrl(cleanUrl, curProvider, baseReferer, searchTitle);
                                 if (string.IsNullOrEmpty(mediaInfo.finalStreamUrl)) continue;
                                 var pObjReg = JObject.Parse(VideoTpl.ToJson(mediaInfo.actionType, mediaInfo.finalStreamUrl, searchTitle, subtitles: GetSubtitlesTpl(track.sub?.Replace("\\/", "/"), baseReferer), streamquality: mediaInfo.sq, hls_manifest_timeout: 20000));
                                 pObjReg["title"] = track.voice; pObjReg["file"] = mediaInfo.finalStreamUrl;
@@ -477,7 +473,7 @@ namespace KMM.Harvester.Controllers
                         if (finalUrl.StartsWith("//")) finalUrl = "https:" + finalUrl;
                         foreach (var track in ParseTortugaFileString(finalUrl, searchTitle, subtitleStr)) {
                             string trackUrl = track.url; if (trackUrl.StartsWith("//")) trackUrl = "https:" + trackUrl;
-                            var mediaInfo = ProcessVideoUrl(trackUrl, curProvider, pIconUrl, baseReferer, searchTitle);
+                            var mediaInfo = ProcessVideoUrl(trackUrl, curProvider, baseReferer, searchTitle);
                             if (string.IsNullOrEmpty(mediaInfo.finalStreamUrl)) continue;
                             var singlePlayObj = JObject.Parse(VideoTpl.ToJson(mediaInfo.actionType, mediaInfo.finalStreamUrl, searchTitle, subtitles: GetSubtitlesTpl(track.sub, baseReferer), streamquality: mediaInfo.sq, hls_manifest_timeout: 20000));
                             singlePlayObj["title"] = track.voice; singlePlayObj["file"] = mediaInfo.finalStreamUrl;
@@ -561,7 +557,7 @@ namespace KMM.Harvester.Controllers
                     return Content(rjson ? tpl.ToJson() : tpl.ToHtml(), "text/html; charset=utf-8");
                 }
 
-                string baseReferer = GetReferer(providerName); string pIconUrl = GetProviderIconUrl(providerName);
+                string baseReferer = GetReferer(providerName);
                 if (e == -1) {
                     var epsArray = new JArray(); StringBuilder htmlBuilder = new StringBuilder();
                     if (hasMultipleVoices) htmlBuilder.Append(vtpl.ToHtml());
@@ -582,7 +578,7 @@ namespace KMM.Harvester.Controllers
                                 fixedFileUrl = Regex.Replace(fixedFileUrl, "^\\{[^}]+\\}", "").Trim();
                                 if (fixedFileUrl.StartsWith("//")) fixedFileUrl = "https:" + fixedFileUrl;
 
-                                var mediaInfo = ProcessVideoUrl(fixedFileUrl, providerName, pIconUrl, baseReferer, title);
+                                var mediaInfo = ProcessVideoUrl(fixedFileUrl, providerName, baseReferer, title);
                                 if (string.IsNullOrEmpty(mediaInfo.finalStreamUrl)) continue;
 
                                 var eObjReg = JObject.Parse(VideoTpl.ToJson(mediaInfo.actionType, mediaInfo.finalStreamUrl, ep.Name, subtitles: GetSubtitlesTpl(ep.SubUrl, baseReferer), streamquality: mediaInfo.sq, hls_manifest_timeout: 90000));
