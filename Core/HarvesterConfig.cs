@@ -25,7 +25,6 @@ namespace KMM.Harvester.Core
                     { "ASHDI", SiteRegistry<AshdiSite>.DefaultDomains() },
                     { "UAflix", new Dictionary<string, bool> { {"uafix.net", true} } },
                     { "Franko", new Dictionary<string, bool> { {"franko.uacdn.online", true} } },
-                    { "CisSedici", new Dictionary<string, bool> { {"cis-sedici.factorios.live", false} } },
                     { "MoviesTape", new Dictionary<string, bool> { {"moviestape.lat", false} } },
                     { "DTube", new Dictionary<string, bool> { {"d.tube", false} } },
                     { "Teleportal", new Dictionary<string, bool> { {"teleportal.ua", false} } },

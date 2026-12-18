@@ -414,12 +414,11 @@ namespace KMM.Harvester.SearchEngine
                     var tortugaExtractor = new TortugaExtractor(client);
                     var uaflixExtractor = new UaflixExtractor(client);
                     var frankoExtractor = new FrankoExtractor(client);
-                    var cisSediciExtractor = new CisSediciExtractor(client);
                     var moviesTapeExtractor = new MoviesTapeExtractor(client);
                     var uafilmExtractor = new UafilmExtractor(client);
 
                     // Лише балансери, для яких є екстрактор нижче: UAkinoTV (віртуальний) і службові ключі сюди не потрапляють.
-                    var worldExtractable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ASHDI", "Hdvbua", "Tortuga", "UAflix", "Franko", "CisSedici", "MoviesTape", "UAFilm" };
+                    var worldExtractable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ASHDI", "Hdvbua", "Tortuga", "UAflix", "Franko", "MoviesTape", "UAFilm" };
                     var worldBalancers = activeSites.Where(b =>
                         worldExtractable.Contains(b.Key) &&
                         b.Key != "Teleportal" && b.Key != "1plus1" && b.Key != "VidLink" && b.Key != "Liveam" && b.Key != "DTube" &&
@@ -427,7 +426,7 @@ namespace KMM.Harvester.SearchEngine
                         IsSiteActive(b.Key, activeSites)
                     ).Select(b => b.Key).ToList();
 
-                    var forbiddenForUa = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ashdi", "tortuga", "uaflix", "hdvbua", "franko", "cissedici", "moviestape" };
+                    var forbiddenForUa = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ashdi", "tortuga", "uaflix", "hdvbua", "franko", "moviestape" };
 
                     foreach (var providerName in worldBalancers) {
                         if (!string.IsNullOrEmpty(targetBalancer) && !providerName.Equals(targetBalancer, StringComparison.OrdinalIgnoreCase)) continue;
@@ -468,7 +467,6 @@ namespace KMM.Harvester.SearchEngine
                                 else if (providerName.Equals("Tortuga", StringComparison.OrdinalIgnoreCase)) await tortugaExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
                                 else if (providerName.Equals("UAflix", StringComparison.OrdinalIgnoreCase)) await uaflixExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
                                 else if (providerName.Equals("Franko", StringComparison.OrdinalIgnoreCase)) await frankoExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
-                                else if (providerName.Equals("CisSedici", StringComparison.OrdinalIgnoreCase)) await cisSediciExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
                                 else if (providerName.Equals("MoviesTape", StringComparison.OrdinalIgnoreCase)) await moviesTapeExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
                                 else if (providerName.Equals("UAFilm", StringComparison.OrdinalIgnoreCase) && !queryStr.StartsWith("tt")) await uafilmExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId);
                             }

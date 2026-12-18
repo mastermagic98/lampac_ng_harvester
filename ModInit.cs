@@ -23,7 +23,6 @@ namespace KMM.Harvester
         public static OnlinesSettings HdvbuaSettings;
 
         public static OnlinesSettings FrankoSettings;
-        public static OnlinesSettings CisSediciSettings;
         public static OnlinesSettings MoviesTapeSettings;
         public static OnlinesSettings DTubeSettings;
 
@@ -60,7 +59,6 @@ namespace KMM.Harvester
             HdvbuaSettings = InitBalancer("kmm_hdvbua", "HDVB UA", 4);
 
             FrankoSettings = InitBalancer("kmm_franko", "Franko.UACDN", 5);
-            CisSediciSettings = InitBalancer("kmm_cissedici", "Cis-Sedici", 6);
             MoviesTapeSettings = InitBalancer("kmm_moviestape", "MoviesTape", 7);
             DTubeSettings = InitBalancer("kmm_dtube", "DTube", 8);
 
@@ -80,7 +78,6 @@ namespace KMM.Harvester
             AddSearch("kmm_uaflix");
             AddSearch("kmm_hdvbua");
             AddSearch("kmm_franko");
-            AddSearch("kmm_cissedici");
             AddSearch("kmm_moviestape");
             AddSearch("kmm_dtube");
             AddSearch("kmm_vidlink");
