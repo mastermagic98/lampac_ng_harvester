@@ -149,7 +149,6 @@ namespace KMM.Harvester.Controllers
                 new { Name = "1plus1", Icon = "https://1plus1.video/static/img/favicon_48x48.ico" },
                 new { Name = "VidLink", Icon = "https://icons.duckduckgo.com/ip3/vidlink.pro.ico" },
                 new { Name = "Liveam", Icon = "https://liveam.tv/redicon.ico" },
-                new { Name = "CisSedici", Icon = "https://ekino.club/templates/ekino/img/icons/favicon-32x32.png" },
                 new { Name = "MoviesTape", Icon = "https://moviestape.lat/favicon.ico" },
                 new { Name = "DTube", Icon = "https://d.tube/favicon.svg" }
             };
@@ -174,6 +173,7 @@ namespace KMM.Harvester.Controllers
             if (sites.ContainsKey("Vsembed")) sites.Remove("Vsembed");
             if (sites.ContainsKey("NetflixMirror")) sites.Remove("NetflixMirror");
             if (sites.ContainsKey("Uafilm")) sites.Remove("Uafilm"); // Автоматичне видалення Uafilm з конфігів
+            if (sites.ContainsKey("CisSedici")) sites.Remove("CisSedici"); // Заготовку CisSedici видалено
 
             var uakinoSites = new Dictionary<string, bool>();
             if (sites.ContainsKey("UAkinoTV")) {
@@ -183,7 +183,8 @@ namespace KMM.Harvester.Controllers
             }
             if (!uakinoSites.ContainsKey("enable_balancer")) uakinoSites["enable_balancer"] = false;
             if (!uakinoSites.ContainsKey("hide_others")) uakinoSites["hide_others"] = false;
-            foreach (var b in new[] { "Tortuga", "ASHDI", "Hdvbua", "UAflix", "Franko", "CisSedici", "MoviesTape", "Teleportal", "1plus1", "VidLink", "Liveam", "DTube" }) {
+            uakinoSites.Remove("allow_CisSedici");
+            foreach (var b in new[] { "Tortuga", "ASHDI", "Hdvbua", "UAflix", "Franko", "MoviesTape", "Teleportal", "1plus1", "VidLink", "Liveam", "DTube" }) {
                 if (!uakinoSites.ContainsKey("allow_" + b)) uakinoSites["allow_" + b] = true;
             }
 
@@ -193,7 +194,6 @@ namespace KMM.Harvester.Controllers
             SyncSiteList(sites, "Hdvbua", SiteRegistry<HdvbuaSite>.DefaultDomains());
 
             if (!sites.ContainsKey("Franko")) sites.Add("Franko", new Dictionary<string, bool> { { "franko.uacdn.online", true } });
-            if (!sites.ContainsKey("CisSedici")) sites.Add("CisSedici", new Dictionary<string, bool> { { "cis-sedici.factorios.live", false } });
             if (!sites.ContainsKey("MoviesTape")) sites.Add("MoviesTape", new Dictionary<string, bool> { { "moviestape.lat", false } });
             if (!sites.ContainsKey("DTube")) sites.Add("DTube", new Dictionary<string, bool> { { "d.tube", false } });
 
@@ -942,7 +942,6 @@ namespace KMM.Harvester.Controllers
                                     <button class="chip" :class="{active: logFilter==='Hdvbua'}" @click="logFilter='Hdvbua'"><img src="https://hdvbua.pro/favicon.png" width="14" height="14"> HDVBUA</button>
                                     <button class="chip" :class="{active: logFilter==='UAflix'}" @click="logFilter='UAflix'"><img src="https://uafix.net/favicon.ico" width="14" height="14"> UAflix</button>
                                     <button class="chip" :class="{active: logFilter==='Franko'}" @click="logFilter='Franko'"><img src="https://franko.uacdn.online/favicon.ico" width="14" height="14" style="border-radius:2px;"> Franko</button>
-                                    <button class="chip" :class="{active: logFilter==='CisSedici'}" @click="logFilter='CisSedici'"><img src="https://ekino.club/templates/ekino/img/icons/favicon-32x32.png" width="14" height="14" style="border-radius:2px;"> Cis-Sedici</button>
                                     <button class="chip" :class="{active: logFilter==='MoviesTape'}" @click="logFilter='MoviesTape'"><img src="https://moviestape.lat/favicon.ico" width="14" height="14" style="border-radius:2px;"> MoviesTape</button>
                                     <button class="chip" :class="{active: logFilter==='DTube'}" @click="logFilter='DTube'"><img src="https://d.tube/favicon.svg" width="14" height="14" style="border-radius:2px;"> DTube</button>
                                     <button class="chip" :class="{active: logFilter==='Teleportal'}" @click="logFilter='Teleportal'"><img src="https://teleportal.ua/favicon.ico" width="14" height="14"> Teleportal</button>
@@ -1579,7 +1578,7 @@ namespace KMM.Harvester.Controllers
                             urlStatuses: {},
                             domainsData: {},
                             openDomains: {},
-                            balancerList: ['Tortuga', 'ASHDI', 'Hdvbua', 'UAflix', 'Franko', 'CisSedici', 'MoviesTape', 'Teleportal', '1plus1', 'VidLink', 'Liveam', 'DTube']
+                            balancerList: ['Tortuga', 'ASHDI', 'Hdvbua', 'UAflix', 'Franko', 'MoviesTape', 'Teleportal', '1plus1', 'VidLink', 'Liveam', 'DTube']
                         },
                         computed: {
                             filteredFinder() {
@@ -1769,7 +1768,6 @@ namespace KMM.Harvester.Controllers
                                     case 'Hdvbua': return `https://hdvbua.pro/favicon.png`;
                                     case 'UAflix': return `https://uafix.net/favicon.ico`;
                                     case 'Franko': return `https://franko.uacdn.online/favicon.ico`;
-                                    case 'CisSedici': return `https://ekino.club/templates/ekino/img/icons/favicon-32x32.png`;
                                     case 'MoviesTape': return `https://moviestape.lat/favicon.ico`;
                                     case 'DTube': return `https://d.tube/favicon.svg`;
                                     case 'VidLink': return `https://icons.duckduckgo.com/ip3/vidlink.pro.ico`;
@@ -2374,7 +2372,6 @@ namespace KMM.Harvester.Controllers
             SyncSearch("kmm_uaflix", IsEnabled("UAflix"));
             SyncSearch("kmm_hdvbua", IsEnabled("Hdvbua"));
             SyncSearch("kmm_franko", IsEnabled("Franko"));
-            SyncSearch("kmm_cissedici", IsEnabled("CisSedici"));
             SyncSearch("kmm_moviestape", IsEnabled("MoviesTape"));
             SyncSearch("kmm_dtube", IsEnabled("DTube"));
             SyncSearch("kmm_vidlink", IsEnabled("VidLink"));

@@ -163,7 +163,6 @@ namespace KMM.Harvester.Controllers
             if (curProvider.Contains("Uaserials", StringComparison.OrdinalIgnoreCase)) return "https://uaserials.com/";
             if (curProvider.Contains("Liveam", StringComparison.OrdinalIgnoreCase)) return "https://liveam.tv/";
             if (curProvider.Contains("Franko", StringComparison.OrdinalIgnoreCase)) return "https://franko.uacdn.online/";
-            if (curProvider.Contains("CisSedici", StringComparison.OrdinalIgnoreCase)) return "https://cis-sedici.factorios.live/";
             if (curProvider.Contains("MoviesTape", StringComparison.OrdinalIgnoreCase)) return "https://moviestape.lat/";
             if (curProvider.Contains("DTube", StringComparison.OrdinalIgnoreCase)) return "https://d.tube/";
             return "https://tortuga.tw/";
@@ -330,7 +329,6 @@ namespace KMM.Harvester.Controllers
                 else if (source.Contains("uaserials", StringComparison.OrdinalIgnoreCase)) curProvider = "Uaserials";
                 else if (source.Contains("liveam", StringComparison.OrdinalIgnoreCase)) curProvider = "Liveam";
                 else if (source.Contains("franko", StringComparison.OrdinalIgnoreCase)) curProvider = "Franko";
-                else if (source.Contains("cissedici", StringComparison.OrdinalIgnoreCase)) curProvider = "CisSedici";
                 else if (source.Contains("moviestape", StringComparison.OrdinalIgnoreCase)) curProvider = "MoviesTape";
                 else if (source.Contains("dtube", StringComparison.OrdinalIgnoreCase)) curProvider = "DTube";
                 else if (source.Contains("1plus1", StringComparison.OrdinalIgnoreCase)) curProvider = "1plus1";

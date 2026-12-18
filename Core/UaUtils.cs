@@ -46,7 +46,6 @@ namespace KMM.Harvester.Core
             if (provider.Contains("Hdvbua", StringComparison.OrdinalIgnoreCase)) return "https://hdvbua.pro/favicon.png";
             if (provider.Contains("Uafilm", StringComparison.OrdinalIgnoreCase)) return "https://uafilm.me/favicon/icon-144x144.png";
             if (provider.Contains("Franko", StringComparison.OrdinalIgnoreCase)) return "https://franko.uacdn.online/favicon.ico";
-            if (provider.Contains("CisSedici", StringComparison.OrdinalIgnoreCase)) return "https://ekino.club/templates/ekino/img/icons/favicon-32x32.png";
             if (provider.Contains("MoviesTape", StringComparison.OrdinalIgnoreCase)) return "https://moviestape.lat/favicon.ico";
             if (provider.Contains("DTube", StringComparison.OrdinalIgnoreCase)) return "https://d.tube/favicon.svg";
             if (provider.Contains("VidLink", StringComparison.OrdinalIgnoreCase)) return "https://icons.duckduckgo.com/ip3/vidlink.pro.ico";
