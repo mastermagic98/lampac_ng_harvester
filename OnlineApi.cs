@@ -38,7 +38,6 @@ namespace KMM.Harvester
                 if (ModInit.OnePlusOneSettings != null) ModInit.OnePlusOneSettings.enable = false;
                 if (ModInit.LiveamSettings != null) ModInit.LiveamSettings.enable = false;
                 if (ModInit.TeleportalSettings != null) ModInit.TeleportalSettings.enable = false;
-                if (ModInit.UAFilmSettings != null) ModInit.UAFilmSettings.enable = false;
                 if (ModInit.AnimeONSettings != null) ModInit.AnimeONSettings.enable = false;
                 if (ModInit.MikaiSettings != null) ModInit.MikaiSettings.enable = false;
                 if (ModInit.BamBooSettings != null) ModInit.BamBooSettings.enable = false;
@@ -81,7 +80,6 @@ namespace KMM.Harvester
             AddIfEnabled(ModInit.OnePlusOneSettings, "kmm_1plus1", "1plus1");
             AddIfEnabled(ModInit.LiveamSettings, "kmm_liveam", "Liveam");
             AddIfEnabled(ModInit.TeleportalSettings, "kmm_teleportal", "Teleportal");
-            AddIfEnabled(ModInit.UAFilmSettings, "kmm_uafilm", "UAFilm");
 
             // Розділ «Аніме»: українське аніме — лише для аніме-карток, дорами BamBoo — для азійських.
             string lang = (args?.original_language ?? "").Split('|')[0].Trim().ToLowerInvariant();

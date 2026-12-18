@@ -118,7 +118,7 @@ namespace KMM.Harvester.Extractors
 
                         string safeHtml = Regex.Replace(pageMainContent, @"<div[^>]*id=['""]trailer_place['""][^>]*>.*?<\/div>", "", RegexOptions.Singleline | RegexOptions.IgnoreCase);
 
-                        var iframeMatches = Regex.Matches(safeHtml, @"(?:<iframe|<video|<div)[^>]+(?:src|data-src|data-iframe)=['""]([^'""]*(?:hdvbua|uaserials)[^'""]*)['""]", RegexOptions.IgnoreCase);
+                        var iframeMatches = Regex.Matches(safeHtml, @"(?:<iframe|<video|<div)[^>]+(?:src|data-src|data-iframe|data-player-url|data-player-backup-url)=['""]([^'""]*(?:hdvbua|uaserials)[^'""]*)['""]", RegexOptions.IgnoreCase);
 
                         foreach (Match im in iframeMatches) {
                             string src = im.Groups[1].Value;

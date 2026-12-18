@@ -420,10 +420,9 @@ namespace KMM.Harvester.SearchEngine
                     var uaflixExtractor = new UaflixExtractor(client);
                     var frankoExtractor = new FrankoExtractor(client);
                     var moviesTapeExtractor = new MoviesTapeExtractor(client);
-                    var uafilmExtractor = new UafilmExtractor(client);
 
                     // Лише балансери, для яких є екстрактор нижче: UAkinoTV (віртуальний) і службові ключі сюди не потрапляють.
-                    var worldExtractable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ASHDI", "Hdvbua", "Tortuga", "UAflix", "Franko", "MoviesTape", "UAFilm" };
+                    var worldExtractable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ASHDI", "Hdvbua", "Tortuga", "UAflix", "Franko", "MoviesTape" };
                     var worldBalancers = activeSites.Where(b =>
                         worldExtractable.Contains(b.Key) &&
                         b.Key != "Teleportal" && b.Key != "1plus1" && b.Key != "VidLink" && b.Key != "Liveam" && b.Key != "DTube" &&
@@ -473,7 +472,6 @@ namespace KMM.Harvester.SearchEngine
                                 else if (providerName.Equals("UAflix", StringComparison.OrdinalIgnoreCase)) await uaflixExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
                                 else if (providerName.Equals("Franko", StringComparison.OrdinalIgnoreCase)) await frankoExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
                                 else if (providerName.Equals("MoviesTape", StringComparison.OrdinalIgnoreCase)) await moviesTapeExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId, cleanTitle);
-                                else if (providerName.Equals("UAFilm", StringComparison.OrdinalIgnoreCase) && !queryStr.StartsWith("tt")) await uafilmExtractor.ExtractAsync(domain, queryStr, year, tmdbId, title, origTitle, isTv, imdbId);
                             }
 
                             try {
