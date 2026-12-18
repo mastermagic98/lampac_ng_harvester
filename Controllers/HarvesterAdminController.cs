@@ -194,6 +194,8 @@ namespace KMM.Harvester.Controllers
 
             // Списки сайтів беруться з файлів Extractors/{Балансер}/Sites/*.cs: новий файл сайту з'являється тут сам.
             SyncSiteList(sites, "Tortuga", SiteRegistry<TortugaSite>.DefaultDomains());
+            // svitkino.online віддає тільки ASHDI: прибираємо його з Tortuga і в уже збережених налаштуваннях.
+            if (sites.TryGetValue("Tortuga", out var tortugaSites)) tortugaSites.Remove("svitkino.online");
             SyncSiteList(sites, "ASHDI", SiteRegistry<AshdiSite>.DefaultDomains());
             SyncSiteList(sites, "Hdvbua", SiteRegistry<HdvbuaSite>.DefaultDomains());
 

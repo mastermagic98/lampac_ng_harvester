@@ -55,6 +55,11 @@ namespace KMM.Harvester.Core
                                 loaded["Tortuga"].Remove("tortuga.tw");
                                 if (!loaded["Tortuga"].ContainsKey("uaserials.com")) loaded["Tortuga"]["uaserials.com"] = true;
                             }
+                            // svitkino.online віддає тільки ASHDI: переносимо його з Tortuga в ASHDI (один раз, при першому завантаженні).
+                            if (loaded.ContainsKey("Tortuga") && loaded["Tortuga"].Remove("svitkino.online")) {
+                                if (!loaded.ContainsKey("ASHDI")) loaded["ASHDI"] = new Dictionary<string, bool>();
+                                loaded["ASHDI"]["svitkino.online"] = true;
+                            }
                             // ukrflix.com прибрано: Cloudflare managed challenge, з сервера не проходиться.
                             if (loaded.ContainsKey("ASHDI")) {
                                 loaded["ASHDI"].Remove("https://ukrflix.com/");
