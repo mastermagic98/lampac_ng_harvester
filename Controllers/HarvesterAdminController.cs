@@ -524,14 +524,13 @@ namespace KMM.Harvester.Controllers
                     .tv-line b{color:var(--text);font-weight:600;}
                     .tv-line i{width:12px;text-align:center;opacity:.8;}
                     .tv-ok{color:#34d399;}
-                    .tv-warn{color:#facc15;}
                     .tv-dim{color:var(--text-faint);}
+                    .state-red{background:rgba(239,68,68,0.15);color:#f87171;}
                     .tv-toggle{cursor:pointer;user-select:none;}
                     .tv-toggle:hover span{color:var(--accent);}
                     .tv-caret{font-size:9px;margin-left:3px;width:auto !important;}
                     .tv-seasons{display:flex;flex-wrap:wrap;gap:3px;max-width:190px;}
                     .tv-chip{font-size:10px;padding:1px 5px;border-radius:4px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-muted);font-family:var(--font-mono);}
-                    .tv-chip.have{border-color:rgba(16,185,129,0.45);color:#34d399;}
 
                     .action-btn-icon{width:22px;height:22px;background:transparent;border:none;color:var(--text-faint);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:color 0.2s;}
                     .action-btn-update:hover{color:#60a5fa;}
@@ -635,7 +634,6 @@ namespace KMM.Harvester.Controllers
                                     <option value="running">Серіали: тривають</option>
                                     <option value="ended">Серіали: завершені</option>
                                     <option value="canceled">Серіали: скасовані</option>
-                                    <option value="behind">Серіали: на сайтах не всі серії</option>
                                     <option value="unknown">Серіали: не перевірені в TMDb</option>
                                 </select>
                                 <select v-model="dbFilterBalancer" class="filter-input" style="width:160px;">
@@ -1662,7 +1660,7 @@ namespace KMM.Harvester.Controllers
                         else if (raw === 'Planned') { state = 'running'; label = 'Анонсовано'; cls = 'state-yellow'; icon = 'fa-regular fa-clock'; }
                         else if (raw === 'Pilot') { state = 'running'; label = 'Пілот'; cls = 'state-yellow'; icon = 'fa-regular fa-clock'; }
                         else if (raw === 'Ended' || (!raw && /^завершено|ended/i.test(st))) { state = 'ended'; label = 'Завершено'; cls = 'state-blue'; icon = 'fa-solid fa-flag-checkered'; }
-                        else if (raw === 'Canceled' || (!raw && /скасован|canceled/i.test(st))) { state = 'canceled'; label = 'Скасовано'; cls = 'state-gray'; icon = 'fa-solid fa-ban'; }
+                        else if (raw === 'Canceled' || (!raw && /скасован|canceled/i.test(st))) { state = 'canceled'; label = 'Скасовано'; cls = 'state-red'; icon = 'fa-solid fa-ban'; }
                         else if (/видалено/i.test(st)) { state = 'unknown'; label = 'Немає в TMDb'; cls = 'state-gray'; icon = 'fa-solid fa-triangle-exclamation'; }
                         else { state = 'unknown'; label = 'Не перевірено'; cls = 'state-gray'; icon = 'fa-regular fa-circle-question'; }
 
@@ -1671,14 +1669,16 @@ namespace KMM.Harvester.Controllers
                         let seasons = item.tmdbTotalSeasons || seasonList.length || 0;
                         let episodes = item.tmdbTotalEpisodes || 0;
                         let lastS = item.lastAiredSeason || 0, lastE = item.lastAiredEpisode || 0;
-                        let haveS = item.parsedMaxSeason || 0, haveE = item.parsedMaxEpisode || 0;
                         let nextS = item.nextSeason || 0, nextE = item.nextEpisode || 0;
                         let nextDate = item.nextEpisodeDate ? new Date(item.nextEpisodeDate) : null;
                         if (nextDate && nextDate < new Date(Date.now() - 86400000)) nextDate = null;
-                        let behind = haveS > 0 && lastS > 0 && (haveS < lastS || (haveS === lastS && haveE < lastE));
-                        let upToDate = haveS > 0 && lastS > 0 && !behind;
+                        let nextSeason = item.nextSeasonNumber || 0;
+                        let nextSeasonDate = item.nextSeasonDate ? new Date(item.nextSeasonDate) : null;
+                        // Якщо наступна серія відкриває новий сезон, а дату сезону TMDb не дав, беремо дату серії.
+                        if (nextSeason && !nextSeasonDate && nextS === nextSeason && nextE === 1 && nextDate) nextSeasonDate = nextDate;
+                        if (!nextSeason && nextS > lastS && nextE === 1 && nextDate) { nextSeason = nextS; nextSeasonDate = nextDate; }
                         return { state, label, cls, icon, seasons, episodes, seasonList, lastS, lastE, lastDate: item.lastAiredDate ? new Date(item.lastAiredDate) : null,
-                                 haveS, haveE, nextS, nextE, nextDate, behind, upToDate };
+                                 nextS, nextE, nextDate, nextSeason, nextSeasonDate };
                     }
                     function tvPlural(n, one, few, many) {
                         let m10 = n % 10, m100 = n % 100;
@@ -1706,21 +1706,19 @@ namespace KMM.Harvester.Controllers
                                         <i v-if="t.seasonList.length" class="fa-solid tv-caret" :class="open ? 'fa-chevron-up' : 'fa-chevron-down'"></i></span>
                                 </div>
                                 <div class="tv-seasons" v-if="open && chips.length">
-                                    <span v-for="s in chips" :key="s.num" class="tv-chip" :class="{ have: t.haveS >= s.num }" :title="'Сезон ' + s.num + ': ' + s.count + ' ' + plural(s.count, 'серія', 'серії', 'серій') + (t.haveS >= s.num ? ' (є на сайтах)' : '')">S{{ s.num }}·{{ s.count }}</span>
+                                    <span v-for="s in chips" :key="s.num" class="tv-chip" :title="'Сезон ' + s.num + ': ' + s.count + ' ' + plural(s.count, 'серія', 'серії', 'серій')">S{{ s.num }}·{{ s.count }}</span>
                                 </div>
                                 <div class="tv-line" v-if="t.lastS" :title="t.lastDate ? 'Вийшла ' + date(t.lastDate) : ''">
                                     <i class="fa-solid fa-clock-rotate-left"></i>
                                     <span>Остання: <b>S{{ t.lastS }}E{{ t.lastE }}</b> <span class="tv-dim" v-if="t.lastDate">{{ date(t.lastDate) }}</span></span>
                                 </div>
-                                <div class="tv-line" v-if="t.nextS && t.nextE && t.nextDate">
+                                <div class="tv-line" v-if="t.nextS && t.nextE && t.nextDate && t.nextS !== t.nextSeason">
                                     <i class="fa-regular fa-calendar"></i>
-                                    <span>Наступна: <b>S{{ t.nextS }}E{{ t.nextE }}</b> <span class="tv-dim">{{ date(t.nextDate) }}</span></span>
+                                    <span>Наступна серія: <b>S{{ t.nextS }}E{{ t.nextE }}</b> <span class="tv-dim">{{ date(t.nextDate) }}</span></span>
                                 </div>
-                                <div class="tv-line" :class="t.behind ? 'tv-warn' : t.upToDate ? 'tv-ok' : 'tv-dim'"
-                                     title="Скільки сезонів знайшли балансери і скільки серій у найдовшому з них. Оновлюється, коли серіал відкривають у Lampa.">
-                                    <i class="fa-solid" :class="t.behind ? 'fa-triangle-exclamation' : t.upToDate ? 'fa-check' : 'fa-globe'"></i>
-                                    <span v-if="t.haveS">На сайтах: {{ t.haveS }} {{ plural(t.haveS, 'сезон', 'сезони', 'сезонів') }}<template v-if="t.haveE"> (найдовший — {{ t.haveE }} {{ plural(t.haveE, 'серія', 'серії', 'серій') }})</template><template v-if="t.behind"> — не всі</template></span>
-                                    <span v-else>На сайтах: ще невідомо</span>
+                                <div class="tv-line tv-ok" v-if="t.state === 'running' && t.nextSeason">
+                                    <i class="fa-regular fa-calendar-plus"></i>
+                                    <span>Сезон {{ t.nextSeason }}: <b v-if="t.nextSeasonDate">{{ date(t.nextSeasonDate) }}</b><template v-else>дата ще невідома</template></span>
                                 </div>
                             </div>`
                     });
@@ -2092,7 +2090,6 @@ namespace KMM.Harvester.Controllers
                                 if (item.type !== 'TV') return false;
                                 if (k === 'tv') return true;
                                 let t = tvSummary(item);
-                                if (k === 'behind') return t.behind;
                                 return t.state === k;
                             },
                             getQueueType(item) {

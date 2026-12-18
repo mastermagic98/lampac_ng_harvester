@@ -56,21 +56,32 @@ namespace KMM.Harvester.Core
             }
 
             var lastEp = json["last_episode_to_air"];
+            item.LastAiredSeason = 0; item.LastAiredEpisode = 0; item.LastAiredDate = null;
             if (lastEp != null && lastEp.Type == JTokenType.Object) {
                 item.LastAiredSeason = lastEp["season_number"]?.Value<int?>() ?? 0;
                 item.LastAiredEpisode = lastEp["episode_number"]?.Value<int?>() ?? 0;
                 item.LastAiredDate = DateTime.TryParse(lastEp["air_date"]?.ToString(), out DateTime lastDate) ? lastDate : null;
             }
 
+            item.NextSeasonNumber = 0;
+            item.NextSeasonDate = null;
             if (json["seasons"] is JArray seasons) {
                 var map = new Dictionary<int, int>();
                 foreach (var s in seasons) {
                     int num = s["season_number"]?.Value<int?>() ?? 0;
                     int count = s["episode_count"]?.Value<int?>() ?? 0;
                     if (num > 0 && count > 0) map[num] = count;
+
+                    // Найближчий сезон після останнього показаного (анонсований або вже з датою прем'єри).
+                    if (num > item.LastAiredSeason && (item.NextSeasonNumber == 0 || num < item.NextSeasonNumber)) {
+                        item.NextSeasonNumber = num;
+                        item.NextSeasonDate = DateTime.TryParse(s["air_date"]?.ToString(), out DateTime sd) ? sd : null;
+                    }
                 }
                 item.SeasonEpisodes = map.Count > 0 ? map : null;
             }
+            // Для завершених і скасованих серіалів «наступного сезону» немає.
+            if (status == "Ended" || status == "Canceled") { item.NextSeasonNumber = 0; item.NextSeasonDate = null; }
 
             item.TmdbCheckedAt = DateTime.Now;
         }

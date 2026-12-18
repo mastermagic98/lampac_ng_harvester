@@ -36,6 +36,9 @@ namespace KMM.Harvester.Core
         // Кількість серій у кожному сезоні (без спецвипусків, сезон 0).
         public Dictionary<int, int> SeasonEpisodes { get; set; }
         public DateTime? TmdbCheckedAt { get; set; }
+        // Наступний (ще не показаний) сезон з TMDb; дата може бути невідома.
+        public int NextSeasonNumber { get; set; }
+        public DateTime? NextSeasonDate { get; set; }
 
         public ConcurrentDictionary<string, string> Balancers { get; set; } = new ConcurrentDictionary<string, string>();
         public ConcurrentDictionary<string, string> IframeUrls { get; set; } = new ConcurrentDictionary<string, string>();
