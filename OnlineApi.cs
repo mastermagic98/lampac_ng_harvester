@@ -93,6 +93,13 @@ namespace KMM.Harvester
             if (args != null && (args.isanime || asian))
                 AddIfEnabled(ModInit.BamBooSettings, "kmm_bamboo", "BamBoo");
 
+            // Свої балансери з адмінки: з'являються в Lampa одразу після збереження, без перезапуску.
+            int idx = 20;
+            foreach (var cb in CustomBalancers.All) {
+                var cs = CustomBalancers.GetSettings(cb, idx++);
+                AddIfEnabled(cs, cb.SysName, cb.Name);
+            }
+
             return online;
         }
     }

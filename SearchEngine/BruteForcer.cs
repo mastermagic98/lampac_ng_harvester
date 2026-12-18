@@ -13,7 +13,7 @@ using KMM.Harvester.Extractors;
 
 namespace KMM.Harvester.SearchEngine
 {
-    public static class BruteForcer
+    public static partial class BruteForcer
     {
         private static readonly ConcurrentDictionary<string, DateTime> _deadSites = new ConcurrentDictionary<string, DateTime>();
 
@@ -43,6 +43,8 @@ namespace KMM.Harvester.SearchEngine
         public static readonly string[] AnimeBalancers = { "AnimeON", "Mikai", "BamBoo", "Kodik", "Anixart", "AnimeLib", "Shikimori" };
 
         public static string GetBalancerCategory(string balancer) {
+            string custom = CustomBalancers.GetCategory(balancer);
+            if (custom != null) return custom;
             var ua = new[] { "Teleportal", "1plus1", "VidLink", "Liveam", "DTube" };
             if (ua.Contains(balancer, StringComparer.OrdinalIgnoreCase)) return "ua";
             if (AnimeBalancers.Contains(balancer, StringComparer.OrdinalIgnoreCase)) return "anime";
@@ -283,10 +285,13 @@ namespace KMM.Harvester.SearchEngine
                     isUaLocal = false;
                 }
 
+                bool animeFound = false;
                 if (isAnime) {
                     // Аніме (і корейські/японські дорами) — окремі джерела розділу «Аніме».
                     bool animation = tmdbIsAnimation || forceCategory == "anime";
-                    return await SearchAnimeAsync(client, activeSites, title, origTitle, year, tmdbId, isTv, imdbId, animation, targetBalancer);
+                    animeFound = await SearchAnimeAsync(client, activeSites, title, origTitle, year, tmdbId, isTv, imdbId, animation, targetBalancer);
+                    // Далі — лише свої балансери з розділом «Аніме», якщо такі є.
+                    if (!CustomBalancers.All.Any(b => b.Category == "anime")) return animeFound;
                 }
 
                 string cleanTitle = Regex.Replace((title ?? "").ToLower(), @"[^\w\sа-яієїґ]", "").Trim();
@@ -502,7 +507,12 @@ namespace KMM.Harvester.SearchEngine
                     }
                 }
 
-                return anyGlobalFound;
+                // Свої балансери з адмінки того самого розділу.
+                string customCategory = isAnime ? "anime" : (isUaLocal ? "ua" : (isWorld ? "world" : null));
+                if (customCategory != null && await SearchCustomAsync(client, customCategory, activeSites, title, origTitle, year, tmdbId, isTv, imdbId, cleanTitle, titleQueries, targetBalancer))
+                    anyGlobalFound = true;
+
+                return anyGlobalFound || animeFound;
             } catch (Exception) { return false; }
         }
     }

@@ -154,6 +154,8 @@ namespace KMM.Harvester.Controllers
         }
 
         private string GetReferer(string curProvider) {
+            var custom = CustomBalancers.Find(curProvider);
+            if (custom != null) return custom.GetReferer();
             if (curProvider.Contains("ASHDI", StringComparison.OrdinalIgnoreCase) || curProvider.Equals("AnimeON", StringComparison.OrdinalIgnoreCase) || curProvider.Equals("Mikai", StringComparison.OrdinalIgnoreCase)) return "https://ashdi.vip/";
             if (curProvider.Equals("BamBoo", StringComparison.OrdinalIgnoreCase)) return "https://bambooua.com/";
             if (curProvider.Equals("UAFilm", StringComparison.OrdinalIgnoreCase)) return "https://uafilm.me/";
@@ -341,6 +343,8 @@ namespace KMM.Harvester.Controllers
                 else if (source.Contains("dtube", StringComparison.OrdinalIgnoreCase)) curProvider = "DTube";
                 else if (source.Contains("1plus1", StringComparison.OrdinalIgnoreCase)) curProvider = "1plus1";
                 else if (source.Contains("teleportal", StringComparison.OrdinalIgnoreCase)) curProvider = "Teleportal";
+                var customBalancer = CustomBalancers.FindBySource(source);
+                if (customBalancer != null) curProvider = customBalancer.Name;
 
                 if (HarvesterConfig.Sites.TryGetValue(curProvider, out var siteConfig) && siteConfig.TryGetValue("enable_balancer", out bool isEnabled) && !isEnabled) return Content("", "text/html; charset=utf-8");
 
