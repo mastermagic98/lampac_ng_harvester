@@ -26,7 +26,6 @@ Extractors/
   Tortuga/  так само: TortugaExtractor*.cs (+ .Crypto.cs), TortugaSite.cs,
             Sites/UaSerials.cs, Kinovezha.cs, SvitKino.cs, Eneyida.cs, Kinotron.cs
   UaflixExtractor.cs, FrankoExtractor.cs, ...   балансери з одним сайтом — один файл
-  UafilmExtractor.cs       uafilm.me (JSON API, збіг за IMDb/TMDB); серії — мітка [UAFILM_WATCH]{id}
   Anime/                   розділ «Аніме» (BruteForcer.SearchAnimeAsync)
     AnimeCommon.cs         назви для пошуку, номер сезону з назви, VoiceTree (озвучка → сезон → серія), AshdiVod
     AnimeOnExtractor.cs    animeon.club: сезони — окремі записи з imdbId; серія — мітка [ANIMEON_EP]{id}
@@ -34,7 +33,7 @@ Extractors/
     BamBooExtractor.cs     bambooua.com: дорами, плейлист playerjs з прямими m3u8
 ```
 
-Мітки [ANIMEON_EP], [ASHDI_VOD], [UAFILM_WATCH] перетворюються на потік лише під час відтворення
+Мітки [ANIMEON_EP], [ASHDI_VOD] перетворюються на потік лише під час відтворення
 (`/harvester/vod/video` у HarvesterController), щоб пошук не робив запит на кожну серію.
 AnimeON і Mikai шукаються лише для анімації; BamBoo — для всіх тайтлів розділу «Аніме»
 (японські й корейські; тайські та китайські BruteForcer блокує раніше, крім режиму ignore_blocks).

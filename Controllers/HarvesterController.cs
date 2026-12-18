@@ -158,7 +158,6 @@ namespace KMM.Harvester.Controllers
             if (custom != null) return custom.GetReferer();
             if (curProvider.Contains("ASHDI", StringComparison.OrdinalIgnoreCase) || curProvider.Equals("AnimeON", StringComparison.OrdinalIgnoreCase) || curProvider.Equals("Mikai", StringComparison.OrdinalIgnoreCase)) return "https://ashdi.vip/";
             if (curProvider.Equals("BamBoo", StringComparison.OrdinalIgnoreCase)) return "https://bambooua.com/";
-            if (curProvider.Equals("UAFilm", StringComparison.OrdinalIgnoreCase)) return "https://uafilm.me/";
             if (curProvider.Contains("UAflix", StringComparison.OrdinalIgnoreCase)) return "https://zetvideo.net/";
             if (curProvider.Contains("Hdvbua", StringComparison.OrdinalIgnoreCase)) return "https://hdvbua.pro/";
             if (curProvider.Contains("VidLink", StringComparison.OrdinalIgnoreCase)) return "https://vidlink.pro/";
@@ -331,7 +330,6 @@ namespace KMM.Harvester.Controllers
                 else if (source.Contains("animeon", StringComparison.OrdinalIgnoreCase)) curProvider = "AnimeON";
                 else if (source.Contains("mikai", StringComparison.OrdinalIgnoreCase)) curProvider = "Mikai";
                 else if (source.Contains("bamboo", StringComparison.OrdinalIgnoreCase)) curProvider = "BamBoo";
-                else if (source.Contains("uafilm", StringComparison.OrdinalIgnoreCase)) curProvider = "UAFilm";
                 else if (source.Contains("ashdi", StringComparison.OrdinalIgnoreCase)) curProvider = "ASHDI";
                 else if (source.Contains("uaflix", StringComparison.OrdinalIgnoreCase)) curProvider = "UAflix";
                 else if (source.Contains("hdvbua", StringComparison.OrdinalIgnoreCase)) curProvider = "Hdvbua";
@@ -640,12 +638,12 @@ namespace KMM.Harvester.Controllers
             return Content(epObj.ToString(Newtonsoft.Json.Formatting.None), "application/json; charset=utf-8");
         }
 
-        private static bool IsVodMarker(string f) => !string.IsNullOrEmpty(f) && (f.StartsWith(KMM.Harvester.Extractors.Anime.MikaiExtractor.Marker) || f.StartsWith(KMM.Harvester.Extractors.Anime.AnimeOnExtractor.Marker) || f.StartsWith(KMM.Harvester.Extractors.UafilmExtractor.Marker));
+        private static bool IsVodMarker(string f) => !string.IsNullOrEmpty(f) && (f.StartsWith(KMM.Harvester.Extractors.Anime.MikaiExtractor.Marker) || f.StartsWith(KMM.Harvester.Extractors.Anime.AnimeOnExtractor.Marker));
 
         private static readonly HttpClient _vodClient = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(10) };
 
         /// <summary>
-        /// Серії AnimeON / Mikai / UAFilm: у базі лежить мітка, а не потік. Тут мітка → сторінка ashdi.vip/vod (або src UAFilm) → m3u8.
+        /// Серії AnimeON / Mikai: у базі лежить мітка, а не потік. Тут мітка → сторінка ashdi.vip/vod → m3u8.
         /// Результат кешується на 3 години, щоб перемотування і повтори не смикали джерело.
         /// </summary>
         [HttpGet]
@@ -661,8 +659,6 @@ namespace KMM.Harvester.Controllers
                 if (u.StartsWith(KMM.Harvester.Extractors.Anime.MikaiExtractor.Marker)) vod = u.Substring(KMM.Harvester.Extractors.Anime.MikaiExtractor.Marker.Length);
                 else if (u.StartsWith(KMM.Harvester.Extractors.Anime.AnimeOnExtractor.Marker))
                     vod = await KMM.Harvester.Extractors.Anime.AnimeOnExtractor.EpisodeVodUrlAsync(_vodClient, VodHost("AnimeON", "https://animeon.club"), u.Substring(KMM.Harvester.Extractors.Anime.AnimeOnExtractor.Marker.Length));
-                else if (u.StartsWith(KMM.Harvester.Extractors.UafilmExtractor.Marker))
-                    vod = await KMM.Harvester.Extractors.UafilmExtractor.WatchSrcAsync(_vodClient, VodHost("UAFilm", "https://uafilm.me"), u.Substring(KMM.Harvester.Extractors.UafilmExtractor.Marker.Length));
 
                 if (!string.IsNullOrEmpty(vod)) {
                     if (vod.Contains(".m3u8") || vod.Contains(".mp4")) streamUrl = vod;

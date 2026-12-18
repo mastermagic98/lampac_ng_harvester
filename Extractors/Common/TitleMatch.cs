@@ -38,6 +38,8 @@ namespace KMM.Harvester.Extractors.Common
         public bool ImdbMatch;
         public bool YearMatch;
         public bool HasYear;
+        /// <summary>Оригінальна назва стоїть на сторінці окремим елементом (">Breaking Bad<").</summary>
+        public bool OrigTitleExact;
 
         /// <param name="mainContent">Частина сторінки, де шукається назва.</param>
         /// <param name="fullHtml">Уся сторінка, де шукаються TMDB, IMDb і рік.</param>
@@ -59,7 +61,8 @@ namespace KMM.Harvester.Extractors.Common
                 TmdbMatch = tmdbId > 0 && fullHtml.Contains(tmdbId.ToString()),
                 ImdbMatch = !string.IsNullOrEmpty(imdbId) && fullHtml.Contains(imdbId),
                 YearMatch = year > 0 && (fullHtml.Contains($">{year}<") || fullHtml.Contains($">{year - 1}<") || fullHtml.Contains($">{year + 1}<") || fullHtml.Contains($"year/{year}")),
-                HasYear = year > 0
+                HasYear = year > 0,
+                OrigTitleExact = !string.IsNullOrWhiteSpace(origTitle) && System.Net.WebUtility.HtmlDecode(fullHtml).Contains($">{origTitle.Trim()}<")
             };
         }
 

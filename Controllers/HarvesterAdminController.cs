@@ -174,6 +174,8 @@ namespace KMM.Harvester.Controllers
             if (sites.ContainsKey("Vsembed")) sites.Remove("Vsembed");
             if (sites.ContainsKey("NetflixMirror")) sites.Remove("NetflixMirror");
             if (sites.ContainsKey("Uafilm")) sites.Remove("Uafilm"); // Автоматичне видалення Uafilm з конфігів
+            // uafilm.me — сайт із плеєрами franko і hdvbua, а не окремий балансер: тепер він у списку сайтів Hdvbua.
+            if (sites.ContainsKey("UAFilm")) sites.Remove("UAFilm");
             if (sites.ContainsKey("CisSedici")) sites.Remove("CisSedici"); // Заготовку CisSedici видалено
 
             var uakinoSites = new Dictionary<string, bool>();
@@ -185,7 +187,8 @@ namespace KMM.Harvester.Controllers
             if (!uakinoSites.ContainsKey("enable_balancer")) uakinoSites["enable_balancer"] = false;
             if (!uakinoSites.ContainsKey("hide_others")) uakinoSites["hide_others"] = false;
             uakinoSites.Remove("allow_CisSedici");
-            foreach (var b in new[] { "Tortuga", "ASHDI", "Hdvbua", "UAflix", "Franko", "MoviesTape", "Teleportal", "1plus1", "VidLink", "Liveam", "DTube", "UAFilm", "AnimeON", "Mikai", "BamBoo" }) {
+            uakinoSites.Remove("allow_UAFilm");
+            foreach (var b in new[] { "Tortuga", "ASHDI", "Hdvbua", "UAflix", "Franko", "MoviesTape", "Teleportal", "1plus1", "VidLink", "Liveam", "DTube", "AnimeON", "Mikai", "BamBoo" }) {
                 if (!uakinoSites.ContainsKey("allow_" + b)) uakinoSites["allow_" + b] = true;
             }
 
@@ -1943,7 +1946,6 @@ namespace KMM.Harvester.Controllers
                                     case 'Liveam': return `https://liveam.tv/redicon.ico`;
                                     case 'Teleportal': return `https://teleportal.ua/favicon.ico`;
                                     case '1plus1': return `https://1plus1.video/static/img/favicon_48x48.ico`;
-                                    case 'UAFilm': return `https://uafilm.me/favicon/icon-144x144.png`;
                                     case 'AnimeON': return `https://animeon.club/favicon.ico`;
                                     case 'Mikai': return `https://mikai.me/favicon.ico`;
                                     case 'BamBoo': return `https://bambooua.com/templates/Bamboo/images/favicon.ico`;

@@ -31,7 +31,6 @@ namespace KMM.Harvester
         public static OnlinesSettings TeleportalSettings;
         public static OnlinesSettings LiveamSettings;
 
-        public static OnlinesSettings UAFilmSettings;
         public static OnlinesSettings AnimeONSettings;
         public static OnlinesSettings MikaiSettings;
         public static OnlinesSettings BamBooSettings;
@@ -67,7 +66,6 @@ namespace KMM.Harvester
             LiveamSettings = InitBalancer("kmm_liveam", "Liveam", 11);
             TeleportalSettings = InitBalancer("kmm_teleportal", "Teleportal", 12);
 
-            UAFilmSettings = InitBalancer("kmm_uafilm", "UAFilm", 13);
             AnimeONSettings = InitBalancer("kmm_animeon", "AnimeON", 14);
             MikaiSettings = InitBalancer("kmm_mikai", "Mikai", 15);
             BamBooSettings = InitBalancer("kmm_bamboo", "BamBoo", 16);
@@ -84,7 +82,6 @@ namespace KMM.Harvester
             AddSearch("kmm_1plus1");
             AddSearch("kmm_liveam");
             AddSearch("kmm_teleportal");
-            AddSearch("kmm_uafilm");
             AddSearch("kmm_animeon");
             AddSearch("kmm_mikai");
             AddSearch("kmm_bamboo");
