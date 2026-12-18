@@ -34,9 +34,7 @@ namespace KMM.Harvester.Core
                     // Розділ «Аніме»: українське аніме (плеєр Ashdi) і азійські дорами українською.
                     { "AnimeON", new Dictionary<string, bool> { {"animeon.club", true} } },
                     { "Mikai", new Dictionary<string, bool> { {"api.mikai.me", true} } },
-                    { "BamBoo", new Dictionary<string, bool> { {"bambooua.com", true} } },
-                    { "Kodik", new Dictionary<string, bool> { {"kodik.info", false} } },
-                    { "Anixart", new Dictionary<string, bool> { {"anixart.tv", false} } }
+                    { "BamBoo", new Dictionary<string, bool> { {"bambooua.com", true} } }
                 };
 
                 if (File.Exists(path)) {
@@ -49,6 +47,8 @@ namespace KMM.Harvester.Core
                             loaded.Remove("Vsembed");
                             loaded.Remove("NetflixMirror");
                             loaded.Remove("Uafilm"); // старий ключ без екстрактора (лише NOT_FOUND)
+                            loaded.Remove("Kodik");   // заготовки без екстрактора
+                            loaded.Remove("Anixart");
                             loaded.Remove("UAFilm"); // uafilm.me — сайт Hdvbua (Extractors/Hdvbua/Sites/Uafilm.cs), а не окремий балансер
 
                             if (loaded.ContainsKey("Tortuga") && loaded["Tortuga"].ContainsKey("tortuga.tw")) {

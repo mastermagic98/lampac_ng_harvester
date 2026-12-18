@@ -87,7 +87,7 @@ namespace KMM.Harvester.Core
         private static readonly string[] Reserved = {
             "uakino", "tortuga", "ashdi", "uaflix", "hdvbua", "franko", "moviestape", "dtube",
             "vidlink", "1plus1", "liveam", "teleportal", "uaserials", "uafilm", "animeon", "mikai", "bamboo",
-            "kodik", "anixart", "animelib", "shikimori", "enable", "hide", "allow", "uakinotv", "uafix"
+            "animelib", "shikimori", "enable", "hide", "allow", "uakinotv", "uafix"
         };
 
         public static List<CustomBalancer> All {
