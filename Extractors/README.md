@@ -22,6 +22,10 @@ Extractors/
     Sites/Kinotron.cs          kinotron.tv
     Sites/SvitKino.cs          svitkino.online
     Sites/Eneyida.cs, UaTut.cs правила для цих адрес, якщо їх додати в ASHDI
+    Sites/Serialno.cs          serialno.tv (звичайний DLE)
+    Sites/Makhno.cs            makhno.shares.zrok.io: API IMDb → плеєр Ashdi (без пошуку DLE)
+    Sites/Kinostrain.cs        kinostrain.com: JSON API, озвучки й серії мітками [ASHDI_VOD]
+    AshdiDirect.cs             запит і відповідь для сайтів з API (IsDirect / ResolveDirectAsync)
   Hdvbua/   так само: HdvbuaExtractor*.cs, HdvbuaSite.cs, Sites/UaSerials.cs, Sites/Eneyida.cs
   Tortuga/  так само: TortugaExtractor*.cs (+ .Crypto.cs), TortugaSite.cs,
             Sites/UaSerials.cs, Kinovezha.cs, SvitKino.cs, Eneyida.cs, Kinotron.cs
