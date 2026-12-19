@@ -40,7 +40,7 @@ namespace KMM.Harvester.SearchEngine
         }
 
         /// <summary>Балансери розділу «Аніме» (аніме й азійські дорами). Перші три мають екстрактори.</summary>
-        public static readonly string[] AnimeBalancers = { "AnimeON", "Mikai", "BamBoo", "Kodik", "Anixart", "AnimeLib", "Shikimori" };
+        public static readonly string[] AnimeBalancers = { "AnimeON", "Mikai", "BamBoo", "AnimeLib", "Shikimori" };
 
         public static string GetBalancerCategory(string balancer) {
             string custom = CustomBalancers.GetCategory(balancer);

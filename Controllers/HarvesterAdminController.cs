@@ -194,6 +194,8 @@ namespace KMM.Harvester.Controllers
 
             // Списки сайтів беруться з файлів Extractors/{Балансер}/Sites/*.cs: новий файл сайту з'являється тут сам.
             SyncSiteList(sites, "Tortuga", SiteRegistry<TortugaSite>.DefaultDomains());
+            // svitkino.online віддає тільки ASHDI: прибираємо його з Tortuga і в уже збережених налаштуваннях.
+            if (sites.TryGetValue("Tortuga", out var tortugaSites)) tortugaSites.Remove("svitkino.online");
             SyncSiteList(sites, "ASHDI", SiteRegistry<AshdiSite>.DefaultDomains());
             SyncSiteList(sites, "Hdvbua", SiteRegistry<HdvbuaSite>.DefaultDomains());
 
@@ -238,8 +240,8 @@ namespace KMM.Harvester.Controllers
             sites["Liveam"] = liveamSites;
 
             if (sites.ContainsKey("MoviesAPI")) sites.Remove("MoviesAPI");
-            if (!sites.ContainsKey("Kodik")) sites["Kodik"] = new Dictionary<string, bool> { { "kodik.info", false } };
-            if (!sites.ContainsKey("Anixart")) sites["Anixart"] = new Dictionary<string, bool> { { "anixart.tv", false } };
+            sites.Remove("Kodik");   // заготовки без екстрактора видалено
+            sites.Remove("Anixart");
 
             CustomBalancers.EnsureInConfig(sites);
 
@@ -2073,7 +2075,7 @@ namespace KMM.Harvester.Controllers
                                 let cb = this.customBalancers.find(x => x.name === balancer);
                                 if (cb) return cb.category;
                                 var ua = ['Teleportal', '1plus1', 'VidLink', 'Liveam', 'DTube'];
-                                var anime = ['AnimeON', 'Mikai', 'BamBoo', 'Kodik', 'Anixart', 'AnimeLib', 'Shikimori'];
+                                var anime = ['AnimeON', 'Mikai', 'BamBoo', 'AnimeLib', 'Shikimori'];
                                 if (ua.includes(balancer)) return 'ua';
                                 if (anime.includes(balancer)) return 'anime';
                                 return 'world';
