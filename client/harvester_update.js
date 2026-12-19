@@ -1,7 +1,7 @@
 /*
  * kmm_uakino: кнопка «Оновити (N)» і автоперемикання джерела — звичайна Lampa (v18, 2026-12-19).
  *
- * v18: у заголовку повністю видно назву джерела (і поточний балансер: «UAkinoTV · ASHDI»),
+ * v18: у заголовку повністю видно назву джерела («UAkinoTV», кнопка не стискається),
  * у фільтрі «Сезон: Сезон 1» стало «Сезон: 1», а кнопка «Оновити» більше не стрибає
  * (фіксоване місце в кінці рядка, лічильник у власному полі сталої ширини).
  *
@@ -147,8 +147,13 @@
   (function addStyle() {
     if (document.getElementById('kmm-update-style')) return;
     var css =
-      '.simple-button--filter.filter--sort > div{max-width:none !important;overflow:visible !important;white-space:nowrap}' +
-      '.simple-button--filter.filter--filter > div{max-width:22em !important;overflow:hidden;white-space:nowrap;-o-text-overflow:ellipsis;text-overflow:ellipsis}' +
+      // Рядок фільтра — flex: коли кнопки не вміщаються, браузер стискає їх, і «Джерело» обрізалося
+      // («UAkinoTV ·»). Джерело й «Оновити» не стискаються; місце віддає «Фільтр» (обрізка в кінці).
+      '.simple-button--filter.filter--sort{-webkit-flex-shrink:0 !important;-ms-flex-negative:0 !important;flex-shrink:0 !important}' +
+      '.simple-button--filter.filter--sort > div{max-width:none !important;overflow:visible !important;white-space:nowrap;-webkit-flex-shrink:0;-ms-flex-negative:0;flex-shrink:0}' +
+      '.simple-button--filter.filter--filter{min-width:0;-webkit-flex-shrink:1;-ms-flex-negative:1;flex-shrink:1}' +
+      '.simple-button--filter.filter--filter > span{-webkit-flex-shrink:0;-ms-flex-negative:0;flex-shrink:0}' +
+      '.simple-button--filter.filter--filter > div{min-width:0;max-width:22em !important;overflow:hidden;white-space:nowrap;-o-text-overflow:ellipsis;text-overflow:ellipsis}' +
       '.filter--kmm-update{-webkit-flex-shrink:0;-ms-flex-negative:0;flex-shrink:0;white-space:nowrap}' +
       '.filter--kmm-update .kmm-count{display:inline-block;min-width:2.6em;text-align:left;margin-left:0.3em}' +
       '.filter--kmm-update .kmm-count:empty{display:none}';
@@ -269,13 +274,8 @@
     if (!sortBtn.length) return;
     var torrentFilter = sortBtn.parent();
     var btn = torrentFilter.find('.filter--kmm-update');
-    var sortBox = sortBtn.children('div').first();
 
-    if (!isUakinoActive(act)) {
-      if (btn.length) btn.remove();
-      if (sortBox.attr('data-kmm-cur')) { sortBox.text(sortBox.attr('data-kmm-base') || sortBox.text()); sortBox.removeAttr('data-kmm-cur'); }
-      return;
-    }
+    if (!isUakinoActive(act)) { if (btn.length) btn.remove(); return; }
 
     if (btn.length > 1) { btn.slice(1).remove(); btn = btn.first(); }
     if (!btn.length) {
@@ -298,14 +298,6 @@
     if (stat) {
       var countEl = btn.find('.kmm-count'), count = label('', stat).replace(/^\s+/, '');
       if (countEl.text() !== count) countEl.text(count);
-
-      // Назва джерела: «UAkinoTV · ASHDI» — видно, з якого балансера зараз видача.
-      if (sortBox.length) {
-        var base = sortBox.attr('data-kmm-base');
-        if (!base) { base = sortBox.text().split(' · ')[0]; sortBox.attr('data-kmm-base', base); }
-        var full = stat.current && base.toLowerCase().indexOf(String(stat.current).toLowerCase()) < 0 ? base + ' · ' + stat.current : base;
-        if (sortBox.text() !== full) sortBox.text(full).attr('data-kmm-cur', stat.current || '');
-      }
 
       if (Date.now() - stat.first_time < 25000 && Date.now() - stat.time > 4500) triggerFetch(mData.id, mData.isTv, cacheKey);
     } else {
