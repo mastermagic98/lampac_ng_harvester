@@ -2059,7 +2059,7 @@ namespace KMM.Harvester.Controllers
                                     case 'AnimeON': return `https://animeon.club/favicon.ico`;
                                     case 'Mikai': return `https://mikai.me/favicon.ico`;
                                     case 'BamBoo': return `https://bambooua.com/templates/Bamboo/images/favicon.ico`;
-                                    case 'UFDub': return `https://ufdub.com/favicon.ico`;
+                                    case 'UFDub': return `https://ufdub.com/templates/anime-light/images/favicon.png`;
                                     default: {
                                         let cb = this.customBalancers.find(x => x.name === provider);
                                         if (!cb) return '';
