@@ -25,7 +25,7 @@ Extractors/
   Hdvbua/   так само: HdvbuaExtractor*.cs, HdvbuaSite.cs, Sites/UaSerials.cs, Sites/Eneyida.cs
   Tortuga/  так само: TortugaExtractor*.cs (+ .Crypto.cs), TortugaSite.cs,
             Sites/UaSerials.cs, Kinovezha.cs, SvitKino.cs, Eneyida.cs, Kinotron.cs
-  UaflixExtractor.cs, FrankoExtractor.cs, ...   балансери з одним сайтом — один файл
+  UaflixExtractor.cs, ...   балансери з одним сайтом — один файл
   Anime/                   розділ «Аніме» (BruteForcer.SearchAnimeAsync)
     AnimeCommon.cs         назви для пошуку, номер сезону з назви, VoiceTree (озвучка → сезон → серія), AshdiVod
     AnimeOnExtractor.cs    animeon.club: сезони — окремі записи з imdbId; серія — мітка [ANIMEON_EP]{id}
@@ -107,7 +107,7 @@ namespace KMM.Harvester.Extractors.Ashdi.Sites
 Дані в базу пишуться в тому ж форматі, що й у ASHDI (JSON-плейлист або `посилання|||субтитри`), тож
 відтворення, серіали й озвучки працюють без змін у `HarvesterController`.
 
-Чого так не додати: плеєри з шифруванням (Tortuga), джерела з API (Franko, AnimeON), плеєри, які
+Чого так не додати: плеєри з шифруванням (Tortuga), джерела з API (AnimeON), плеєри, які
 віддають відео лише після JS. Для них — окремий екстрактор у коді, як описано вище.
 
 У «Пошуку джерел» для сайту з невідомим плеєром є кнопка «Створити балансер»: вона відкриває форму

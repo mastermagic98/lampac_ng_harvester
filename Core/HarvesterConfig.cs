@@ -24,7 +24,6 @@ namespace KMM.Harvester.Core
                     { "Tortuga", SiteRegistry<TortugaSite>.DefaultDomains() },
                     { "ASHDI", SiteRegistry<AshdiSite>.DefaultDomains() },
                     { "UAflix", new Dictionary<string, bool> { {"uafix.net", true} } },
-                    { "Franko", new Dictionary<string, bool> { {"franko.uacdn.online", true} } },
                     { "MoviesTape", new Dictionary<string, bool> { {"moviestape.lat", false} } },
                     { "DTube", new Dictionary<string, bool> { {"d.tube", false} } },
                     { "Teleportal", new Dictionary<string, bool> { {"teleportal.ua", false} } },
@@ -47,6 +46,7 @@ namespace KMM.Harvester.Core
                             loaded.Remove("Vsembed");
                             loaded.Remove("NetflixMirror");
                             loaded.Remove("Uafilm"); // старий ключ без екстрактора (лише NOT_FOUND)
+                            loaded.Remove("Franko");  // плеєр за капчею Turnstile, з сервера не відтворюється
                             loaded.Remove("Kodik");   // заготовки без екстрактора
                             loaded.Remove("Anixart");
                             loaded.Remove("UAFilm"); // uafilm.me — сайт Hdvbua (Extractors/Hdvbua/Sites/Uafilm.cs), а не окремий балансер

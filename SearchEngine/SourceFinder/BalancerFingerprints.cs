@@ -32,7 +32,7 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
             new BalancerFingerprint { Name = "Tortuga", ConfigKey = "Tortuga", AcceptsNewSites = true, Hosts = new[] { "tortuga.tw", "tortuga.wtf", "tortuga." } },
             new BalancerFingerprint { Name = "Hdvbua", ConfigKey = "Hdvbua", AcceptsNewSites = true, Hosts = new[] { "hdvbua." } },
             // Є екстрактор, але він прив'язаний до одного сайту.
-            new BalancerFingerprint { Name = "Franko", ConfigKey = "Franko", Direct = true, Hosts = new[] { "franko.uacdn", "uacdn.online" } },
+            new BalancerFingerprint { Name = "Franko", Hosts = new[] { "franko.uacdn", "uacdn.online" } },
             new BalancerFingerprint { Name = "UAflix (vod)", ConfigKey = "UAflix", Hosts = new[] { "uafix.net/vod", "zetvideo." } },
             new BalancerFingerprint { Name = "MoviesTape", ConfigKey = "MoviesTape", Hosts = new[] { "moviestape." } },
             new BalancerFingerprint { Name = "BamBoo", ConfigKey = "BamBoo", Direct = true, Hosts = new[] { "hls.bambooua", "friends.bambooua" } },
