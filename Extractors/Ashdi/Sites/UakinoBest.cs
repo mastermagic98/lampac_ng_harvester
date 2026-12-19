@@ -67,7 +67,17 @@ namespace KMM.Harvester.Extractors.Ashdi.Sites
                 AppLogger.Log($"[ASHDI] 🛡️ uakino.best: Cloudflare не пропустив запит ({(int)res.StatusCode})");
                 return null;
             }
-            return res.IsSuccessStatusCode ? body : null;
+            if (!res.IsSuccessStatusCode) {
+                AppLogger.Log($"[ASHDI] ⚠️ uakino.best: {req.RequestUri?.AbsolutePath} → HTTP {(int)res.StatusCode}");
+                return null;
+            }
+            return body;
+        }
+
+        // Клас елемента всередині картки: class може мати кілька значень і стояти будь-де серед атрибутів.
+        private static string ByClass(string html, string cls) {
+            var m = Regex.Match(html, @"<(\w+)[^>]*\bclass=""[^""]*\b" + Regex.Escape(cls) + @"\b[^""]*""[^>]*>(.*?)</\1>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            return m.Success ? HtmlText(m.Groups[2].Value) : "";
         }
 
         private static string HtmlText(string s) => Regex.Replace(HttpUtility.HtmlDecode(Regex.Replace(s ?? "", "<[^>]+>", " ")), @"\s+", " ").Trim();
@@ -90,28 +100,45 @@ namespace KMM.Harvester.Extractors.Ashdi.Sites
             if (string.IsNullOrEmpty(raw)) return null;
             string html = raw;
             if (raw.TrimStart().StartsWith("{")) { try { html = JObject.Parse(raw)["content"]?.ToString() ?? ""; } catch { } }
+            if (string.IsNullOrWhiteSpace(html)) {
+                AppLogger.Log($"[ASHDI] 🔍 uakino.best «{q.Query}»: пошук повернув порожню відповідь");
+                return null;
+            }
 
             var pages = new List<(string id, string title, int season)>();
-            foreach (Match m in Regex.Matches(html, @"<a[^>]+class=""[^""]*search-result-link[^""]*""[^>]+href=""([^""]+)""[^>]*>(.*?)</a>", RegexOptions.Singleline)) {
-                string href = m.Groups[1].Value;
+            int cards = 0;
+            // <a ... search-result-link ...> — порядок атрибутів href/class буває різний.
+            foreach (Match m in Regex.Matches(html, @"<a\b([^>]*\bsearch-result-link\b[^>]*)>(.*?)</a>", RegexOptions.Singleline | RegexOptions.IgnoreCase)) {
+                string href = HttpUtility.HtmlDecode(Regex.Match(m.Groups[1].Value, @"\bhref=[""']([^""']+)[""']").Groups[1].Value);
+                href = Regex.Replace(href, @":\d+/", "/");
                 string id = Regex.Match(href, @"/(\d+)-[^/]*\.html").Groups[1].Value;
                 if (string.IsNullOrEmpty(id)) continue;
+                cards++;
                 string block = m.Groups[2].Value;
-                string title = HtmlText(Regex.Match(block, @"class=""(?:searchheading|search-result-title)""[^>]*>(.*?)</", RegexOptions.Singleline).Groups[1].Value);
-                string orig = HtmlText(Regex.Match(block, @"class=""(?:search-orig-title|search-result-orig)""[^>]*>(.*?)</", RegexOptions.Singleline).Groups[1].Value);
-                int year = int.TryParse(Regex.Match(HtmlText(block), @"\b(19\d\d|20\d\d)\b").Groups[1].Value, out int y) ? y : 0;
+                string title = ByClass(block, "searchheading");
+                if (string.IsNullOrEmpty(title)) title = ByClass(block, "search-result-title");
+                if (string.IsNullOrEmpty(title)) continue;
+                string orig = ByClass(block, "search-orig-title");
+                if (string.IsNullOrEmpty(orig)) orig = ByClass(block, "search-result-orig");
+                string yearText = ByClass(block, "search-extend-info");
+                if (string.IsNullOrEmpty(yearText)) yearText = ByClass(block, "search-result-year");
+                if (string.IsNullOrEmpty(yearText)) yearText = HtmlText(block);
+                int year = int.TryParse(Regex.Match(yearText, @"\b(19\d\d|20\d\d)\b").Groups[1].Value, out int y) ? y : 0;
 
                 int season = SeasonOf(title);
                 bool isTvPage = season > 0 || href.Contains("/seriesss/") || href.Contains("/anime-series/");
                 if (isTvPage != q.IsTv) continue;
 
-                string bare = Regex.Replace(title, @"\s*\d+\s*(?:сезон|season).*$", "", RegexOptions.IgnoreCase).Trim();
+                string bare = Regex.Replace(title, @"\s*\(?\d+\s*(?:сезон|season).*$", "", RegexOptions.IgnoreCase).Trim();
                 if (!TitleMatch.CardMatches(new SearchCard(href, bare, orig), q.CleanTitle, q.OrigTitle, q.Title)) continue;
                 // Рік: фільм і перший сезон — ±1, наступні сезони виходять пізніше.
                 if (q.Year > 0 && year > 0 && !(Math.Abs(year - q.Year) <= 1 || (q.IsTv && season > 1 && year >= q.Year))) continue;
                 if (!pages.Any(p => p.id == id)) pages.Add((id, title, season));
             }
-            if (pages.Count == 0) return null;
+            if (pages.Count == 0) {
+                AppLogger.Log($"[ASHDI] 🔍 uakino.best «{q.Query}»: карток {cards}, збігів немає");
+                return null;
+            }
 
             var tree = new VoiceTree();
             foreach (var page in pages.Take(q.IsTv ? MaxPages : 1)) {
@@ -142,7 +169,10 @@ namespace KMM.Harvester.Extractors.Ashdi.Sites
                 }
             }
 
-            if (tree.EpisodeCount == 0) return null;
+            if (tree.EpisodeCount == 0) {
+                AppLogger.Log($"[ASHDI] 🔍 uakino.best «{q.Query}»: сторінок {pages.Count}, але посилань Ashdi у плейлисті немає");
+                return null;
+            }
             return new AshdiDirectResult {
                 StreamJson = q.IsTv ? tree.ToSerialJson() : tree.ToMovieJson(),
                 Summary = $"сторінок: {Math.Min(pages.Count, q.IsTv ? MaxPages : 1)}, серій/озвучок: {tree.EpisodeCount}"
