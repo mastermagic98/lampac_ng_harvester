@@ -1,5 +1,9 @@
 /*
- * kmm_uakino: кнопка «Оновити (N)» і автоперемикання джерела — звичайна Lampa (v17, 2026-12-16).
+ * kmm_uakino: кнопка «Оновити (N)» і автоперемикання джерела — звичайна Lampa (v18, 2026-12-19).
+ *
+ * v18: у заголовку повністю видно назву джерела (і поточний балансер: «UAkinoTV · ASHDI»),
+ * у фільтрі «Сезон: Сезон 1» стало «Сезон: 1», а кнопка «Оновити» більше не стрибає
+ * (фіксоване місце в кінці рядка, лічильник у власному полі сталої ширини).
  *
  * Чому v16 не перемикала: сервер тримає поточне джерело для кожної картки, а параметр b= і
  * зміна comp.url до нього не доходять (онлайн-плагін Lampac будує запит сам). Тепер «Оновити»
@@ -8,8 +12,8 @@
  */
 (function () {
   'use strict';
-  if (window.kmmRefreshPluginLoaded_v17) return;
-  window.kmmRefreshPluginLoaded_v17 = true;
+  if (window.kmmRefreshPluginLoaded_v18) return;
+  window.kmmRefreshPluginLoaded_v18 = true;
  
   var BALANCER = 'kmm_uakino';
   var HOST = (function () {
@@ -73,6 +77,88 @@
     return !!(render && $(render).find('.filter--sort').text().toLowerCase().indexOf('uakino') > -1);
   }
  
+  // ---- Заголовок фільтра ----
+  // Lampa показує вибране через Utils.shortText(..., 25): назва обрізається посередині
+  // («Сезон: Сезо... закадр...»), а онлайн-плагін ще й додає «Сезон: » до назви «Сезон 1».
+  // Підміняємо chosen() у кожного нового Lampa.Filter: прибираємо повтор і віддаємо повний текст,
+  // а обрізання (лише в кінці) лишаємо CSS.
+  function escapeRe(str) { return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+  function seasonWords() {
+    var words = ['Сезон', 'Season'];
+    try {
+      var tr = Lampa.Lang.translate('torrent_serial_season');
+      if (tr && tr !== 'torrent_serial_season') words.unshift(tr);
+    } catch (e) {}
+    return words;
+  }
+
+  function cleanChoice(item) {
+    var text = String(item == null ? '' : item);
+    var m = text.match(/^([^:]+):\s*(.*)$/);
+    if (!m) return text;
+    var labelText = m[1].replace(/^\s+|\s+$/g, ''), value = m[2];
+    var words = seasonWords(), isSeason = false;
+    for (var i = 0; i < words.length; i++) if (words[i].toLowerCase() === labelText.toLowerCase()) isSeason = true;
+    if (!isSeason) return text;
+    for (var j = 0; j < words.length; j++) {
+      var re = new RegExp('(^|\\s)' + escapeRe(words[j]) + '(?=\\s|$)', 'ig');
+      value = value.replace(re, ' ');
+    }
+    value = value.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+    return value ? labelText + ': ' + value : text;
+  }
+
+  function patchFilter(inst) {
+    if (!inst || inst.kmm_chosen_patched || typeof inst.chosen !== 'function' || typeof inst.render !== 'function') return inst;
+    inst.kmm_chosen_patched = true;
+    var origChosen = inst.chosen;
+    inst.chosen = function (type, select) {
+      var list = [];
+      for (var i = 0; select && i < select.length; i++) list.push(cleanChoice(select[i]));
+      try {
+        var box = $(inst.render()).find('.filter--' + type + ' > div');
+        if (box.length) {
+          var text = list.join(', ');
+          box.text(text).attr('data-kmm-base', text).toggleClass('hide', !list.length);
+          return;
+        }
+      } catch (e) {}
+      return origChosen.call(inst, type, list);
+    };
+    return inst;
+  }
+
+  (function wrapFilter() {
+    var Orig = Lampa && Lampa.Filter;
+    if (typeof Orig !== 'function' || Orig.kmm_wrapped) return;
+    var Wrapped = function () {
+      var args = [null];
+      for (var i = 0; i < arguments.length; i++) args.push(arguments[i]);
+      var inst = new (Function.prototype.bind.apply(Orig, args))();
+      return patchFilter(inst);
+    };
+    Wrapped.prototype = Orig.prototype;
+    for (var k in Orig) if (Object.prototype.hasOwnProperty.call(Orig, k)) Wrapped[k] = Orig[k];
+    Wrapped.kmm_wrapped = true;
+    Lampa.Filter = Wrapped;
+  })();
+
+  (function addStyle() {
+    if (document.getElementById('kmm-update-style')) return;
+    var css =
+      '.simple-button--filter.filter--sort > div{max-width:none !important;overflow:visible !important;white-space:nowrap}' +
+      '.simple-button--filter.filter--filter > div{max-width:22em !important;overflow:hidden;white-space:nowrap;-o-text-overflow:ellipsis;text-overflow:ellipsis}' +
+      '.filter--kmm-update{-webkit-flex-shrink:0;-ms-flex-negative:0;flex-shrink:0;white-space:nowrap}' +
+      '.filter--kmm-update .kmm-count{display:inline-block;min-width:2.6em;text-align:left;margin-left:0.3em}' +
+      '.filter--kmm-update .kmm-count:empty{display:none}';
+    var st = document.createElement('style');
+    st.id = 'kmm-update-style';
+    st.type = 'text/css';
+    st.appendChild(document.createTextNode(css));
+    (document.head || document.body).appendChild(st);
+  })();
+
   function saveStat(cacheKey, data) {
     var old = window.kmm_uakino_stats[cacheKey];
     window.kmm_uakino_stats[cacheKey] = {
@@ -183,26 +269,44 @@
     if (!sortBtn.length) return;
     var torrentFilter = sortBtn.parent();
     var btn = torrentFilter.find('.filter--kmm-update');
- 
-    if (!isUakinoActive(act)) { if (btn.length) btn.remove(); return; }
- 
+    var sortBox = sortBtn.children('div').first();
+
+    if (!isUakinoActive(act)) {
+      if (btn.length) btn.remove();
+      if (sortBox.attr('data-kmm-cur')) { sortBox.text(sortBox.attr('data-kmm-base') || sortBox.text()); sortBox.removeAttr('data-kmm-cur'); }
+      return;
+    }
+
+    if (btn.length > 1) { btn.slice(1).remove(); btn = btn.first(); }
     if (!btn.length) {
-      btn = $('<div class="simple-button simple-button--filter selector filter--kmm-update">' + SVG + '<span>Оновити</span></div>');
+      btn = $('<div class="simple-button simple-button--filter selector filter--kmm-update">' + SVG + '<span>Оновити<span class="kmm-count"></span></span></div>');
       btn.on('hover:enter click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); forceRefresh(); });
       torrentFilter.append(btn);
       try {
         var enabled = Lampa.Controller.enabled();
         if (enabled && enabled.name === 'content') Lampa.Controller.collectionAppend(btn);
       } catch (e) {}
+    } else if (!btn.is(torrentFilter.children().last())) {
+      // Lampa могла дописати свої кнопки після нашої: повертаємо «Оновити» в кінець рядка, не створюючи наново.
+      torrentFilter.append(btn);
     }
- 
+
     var mData = getMovieData(act);
     if (!mData.id) return;
     var cacheKey = mData.id + '_' + mData.isTv;
     var stat = window.kmm_uakino_stats[cacheKey];
     if (stat) {
-      var span = btn.find('span'), text = label('Оновити', stat);
-      if (span.text() !== text) span.text(text);
+      var countEl = btn.find('.kmm-count'), count = label('', stat).replace(/^\s+/, '');
+      if (countEl.text() !== count) countEl.text(count);
+
+      // Назва джерела: «UAkinoTV · ASHDI» — видно, з якого балансера зараз видача.
+      if (sortBox.length) {
+        var base = sortBox.attr('data-kmm-base');
+        if (!base) { base = sortBox.text().split(' · ')[0]; sortBox.attr('data-kmm-base', base); }
+        var full = stat.current && base.toLowerCase().indexOf(String(stat.current).toLowerCase()) < 0 ? base + ' · ' + stat.current : base;
+        if (sortBox.text() !== full) sortBox.text(full).attr('data-kmm-cur', stat.current || '');
+      }
+
       if (Date.now() - stat.first_time < 25000 && Date.now() - stat.time > 4500) triggerFetch(mData.id, mData.isTv, cacheKey);
     } else {
       triggerFetch(mData.id, mData.isTv, cacheKey);
