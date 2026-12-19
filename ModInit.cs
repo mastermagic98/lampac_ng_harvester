@@ -39,7 +39,10 @@ namespace KMM.Harvester
         {
             EventListener.Accsdb += (ev) => {
                 string path = ev.httpContext.Request.Path.Value;
-                if (path != null && (path.Contains("/lite/kmm_uakino/count") || path.Contains("/lite/kmm_uakino/next"))) {
+                // Плагін і файл завантаження відкриває браузер пристрою без облікових даних Lampa;
+                // сам ендпоінт приймає лише посилання на потоки цього ж сервера.
+                if (path != null && (path.Contains("/lite/kmm_uakino/count") || path.Contains("/lite/kmm_uakino/next")
+                    || path.StartsWith("/harvester/download", StringComparison.OrdinalIgnoreCase))) {
                     ev.requestInfo.IsAnonymousRequest = true;
                     return true;
                 }
