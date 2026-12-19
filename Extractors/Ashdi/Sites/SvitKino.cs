@@ -13,7 +13,7 @@ namespace KMM.Harvester.Extractors.Ashdi.Sites
     public class SvitKino : AshdiSite
     {
         public override string[] Hosts => new[] { "svitkino" };
-        public override (string Domain, bool Enabled)[] DefaultDomains => new[] { ("svitkino.online", false) };
+        public override (string Domain, bool Enabled)[] DefaultDomains => new[] { ("svitkino.online", true) };
         public override int Order => 3;
 
         private static string SearchUrl(string baseDomain, string searchStr) => $"{baseDomain}/search?go={searchStr.Replace(" ", "+")}";

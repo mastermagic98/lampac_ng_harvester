@@ -35,9 +35,7 @@ namespace KMM.Harvester.Core
                     { "AnimeON", new Dictionary<string, bool> { {"animeon.club", true} } },
                     { "Mikai", new Dictionary<string, bool> { {"api.mikai.me", true} } },
                     { "BamBoo", new Dictionary<string, bool> { {"bambooua.com", true} } },
-                    { "UFDub", new Dictionary<string, bool> { {"ufdub.com", true} } },
-                    { "Kodik", new Dictionary<string, bool> { {"kodik.info", false} } },
-                    { "Anixart", new Dictionary<string, bool> { {"anixart.tv", false} } }
+                    { "UFDub", new Dictionary<string, bool> { {"ufdub.com", true} } }
                 };
 
                 if (File.Exists(path)) {
@@ -50,11 +48,18 @@ namespace KMM.Harvester.Core
                             loaded.Remove("Vsembed");
                             loaded.Remove("NetflixMirror");
                             loaded.Remove("Uafilm"); // старий ключ без екстрактора (лише NOT_FOUND)
+                            loaded.Remove("Kodik");   // заготовки без екстрактора
+                            loaded.Remove("Anixart");
                             loaded.Remove("UAFilm"); // uafilm.me — сайт Hdvbua (Extractors/Hdvbua/Sites/Uafilm.cs), а не окремий балансер
 
                             if (loaded.ContainsKey("Tortuga") && loaded["Tortuga"].ContainsKey("tortuga.tw")) {
                                 loaded["Tortuga"].Remove("tortuga.tw");
                                 if (!loaded["Tortuga"].ContainsKey("uaserials.com")) loaded["Tortuga"]["uaserials.com"] = true;
+                            }
+                            // svitkino.online віддає тільки ASHDI: переносимо його з Tortuga в ASHDI (один раз, при першому завантаженні).
+                            if (loaded.ContainsKey("Tortuga") && loaded["Tortuga"].Remove("svitkino.online")) {
+                                if (!loaded.ContainsKey("ASHDI")) loaded["ASHDI"] = new Dictionary<string, bool>();
+                                loaded["ASHDI"]["svitkino.online"] = true;
                             }
                             // ukrflix.com прибрано: Cloudflare managed challenge, з сервера не проходиться.
                             if (loaded.ContainsKey("ASHDI")) {
