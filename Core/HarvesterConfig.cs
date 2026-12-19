@@ -33,7 +33,8 @@ namespace KMM.Harvester.Core
                     // Розділ «Аніме»: українське аніме (плеєр Ashdi) і азійські дорами українською.
                     { "AnimeON", new Dictionary<string, bool> { {"animeon.club", true} } },
                     { "Mikai", new Dictionary<string, bool> { {"api.mikai.me", true} } },
-                    { "BamBoo", new Dictionary<string, bool> { {"bambooua.com", true} } }
+                    { "BamBoo", new Dictionary<string, bool> { {"bambooua.com", true} } },
+                    { "UFDub", new Dictionary<string, bool> { {"ufdub.com", true} } }
                 };
 
                 if (File.Exists(path)) {

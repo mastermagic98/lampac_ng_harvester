@@ -22,6 +22,11 @@ Extractors/
     Sites/Kinotron.cs          kinotron.tv
     Sites/SvitKino.cs          svitkino.online
     Sites/Eneyida.cs, UaTut.cs правила для цих адрес, якщо їх додати в ASHDI
+    Sites/Serialno.cs          serialno.tv (звичайний DLE)
+    Sites/Makhno.cs            makhno.shares.zrok.io: API IMDb → плеєр Ashdi (без пошуку DLE)
+    Sites/Kinostrain.cs        kinostrain.com: JSON API, озвучки й серії мітками [ASHDI_VOD]
+    Sites/UakinoBest.cs        uakino.best: заголовки браузера проти Cloudflare, ajax-пошук і playlists.php
+    AshdiDirect.cs             запит і відповідь для сайтів з API (IsDirect / ResolveDirectAsync)
   Hdvbua/   так само: HdvbuaExtractor*.cs, HdvbuaSite.cs, Sites/UaSerials.cs, Sites/Eneyida.cs
   Tortuga/  так само: TortugaExtractor*.cs (+ .Crypto.cs), TortugaSite.cs,
             Sites/UaSerials.cs, Kinovezha.cs, SvitKino.cs, Eneyida.cs, Kinotron.cs
@@ -31,6 +36,10 @@ Extractors/
     AnimeOnExtractor.cs    animeon.club: сезони — окремі записи з imdbId; серія — мітка [ANIMEON_EP]{id}
     MikaiExtractor.cs      api.mikai.me: команди озвучення, провайдер ASHDI; серія — мітка [ASHDI_VOD]{url}
     BamBooExtractor.cs     bambooua.com: дорами, плейлист playerjs з прямими m3u8
+    MoonAnime.cs           плеєр moonanime.art без браузера: AES-GCM + zlib, далі XOR-шари; AnimeON і Mikai
+                           беруть Moon для серій, яких немає на Ashdi
+    UFDubExtractor.cs      ufdub.com: фандаб-студія, сезон — окрема сторінка; плеєр video.ufdub.com,
+                           серії VIDEOS.php → 302 на mp4 (розкривається під час сканування)
 ```
 
 Мітки [ANIMEON_EP], [ASHDI_VOD] перетворюються на потік лише під час відтворення

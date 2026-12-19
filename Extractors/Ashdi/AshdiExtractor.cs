@@ -61,6 +61,37 @@ namespace KMM.Harvester.Extractors
             return await HeadlessBrowser.GetHtmlAsync(url, dictHeaders, IsProtectionPage, SiteRegistry<AshdiSite>.BrowserCookies(url), "[ASHDI]");
         }
 
+        // Сайти з API (Makhno, Kinostrain): пошук DLE не потрібен, сайт сам каже, де плеєр.
+        private async Task<bool> ExtractDirectAsync(AshdiSite site, string baseDomain, AshdiQuery q) {
+            if (q.IsImdbSearch && !site.SupportsImdbSearch) return false;
+            if (!q.IsImdbSearch && string.IsNullOrWhiteSpace(q.Query)) return false;
+
+            AshdiDirectResult res;
+            using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20))) {
+                try { res = await site.ResolveDirectAsync(_client, baseDomain, q, cts.Token); }
+                catch (Exception ex) {
+                    AppLogger.Log($"[ASHDI] ⚠️ {baseDomain}: {ex.Message}");
+                    return false;
+                }
+            }
+            if (res == null) return false;
+
+            if (!string.IsNullOrEmpty(res.StreamJson)) {
+                HarvesterDB.AddStream(q.TmdbId, q.Title, q.Year, res.StreamJson, "ASHDI", q.IsTv);
+                AppLogger.Log($"[ASHDI] ✅ Знайдено через API {baseDomain}{(string.IsNullOrEmpty(res.Summary) ? "" : $" ({res.Summary})")}");
+                return true;
+            }
+
+            if (!string.IsNullOrEmpty(res.PlayerUrl)) {
+                HarvesterDB.AddIframeUrl(q.TmdbId, "ASHDI", res.PlayerUrl, q.IsTv);
+                if (await ExtractFromIframeAsync(res.PlayerUrl, q.TmdbId, q.Title, q.Year, q.IsTv)) {
+                    AppLogger.Log($"[ASHDI] ✅ Знайдено плеєр через {baseDomain}: {res.PlayerUrl}");
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public async Task<bool> ExtractAsync(string domain, string query, int year, long tmdbId, string title, string origTitle, bool isTv, string imdbId, string cleanTitle) {
             if (domain.Contains("enable_balancer")) return false;
 
@@ -83,6 +114,13 @@ namespace KMM.Harvester.Extractors
                     return true;
                 }
                 AppLogger.Log($"[ASHDI] ⚠️ Пряме посилання застаріло. Перехід до класичного пошуку...");
+            }
+
+            if (site.IsDirect) {
+                return await ExtractDirectAsync(site, baseDomain, new AshdiQuery {
+                    Query = searchStr, IsImdbSearch = isImdbSearch, ImdbId = imdbId, TmdbId = tmdbId,
+                    Title = title, OrigTitle = origTitle, CleanTitle = cleanTitle, Year = year, IsTv = isTv
+                });
             }
 
             if (isImdbSearch && !site.SupportsImdbSearch) {

@@ -187,7 +187,7 @@ namespace KMM.Harvester.Controllers
             if (!uakinoSites.ContainsKey("hide_others")) uakinoSites["hide_others"] = false;
             uakinoSites.Remove("allow_CisSedici");
             uakinoSites.Remove("allow_UAFilm");
-            foreach (var b in new[] { "Tortuga", "ASHDI", "Hdvbua", "UAflix", "MoviesTape", "Teleportal", "1plus1", "VidLink", "Liveam", "DTube", "AnimeON", "Mikai", "BamBoo" }) {
+            foreach (var b in new[] { "Tortuga", "ASHDI", "Hdvbua", "UAflix", "MoviesTape", "Teleportal", "1plus1", "VidLink", "Liveam", "DTube", "AnimeON", "Mikai", "BamBoo", "UFDub" }) {
                 if (!uakinoSites.ContainsKey("allow_" + b)) uakinoSites["allow_" + b] = true;
             }
 
@@ -2057,6 +2057,7 @@ namespace KMM.Harvester.Controllers
                                     case 'AnimeON': return `https://animeon.club/favicon.ico`;
                                     case 'Mikai': return `https://mikai.me/favicon.ico`;
                                     case 'BamBoo': return `https://bambooua.com/templates/Bamboo/images/favicon.ico`;
+                                    case 'UFDub': return `https://ufdub.com/templates/anime-light/images/favicon.png`;
                                     default: {
                                         let cb = this.customBalancers.find(x => x.name === provider);
                                         if (!cb) return '';
@@ -2073,7 +2074,7 @@ namespace KMM.Harvester.Controllers
                                 let cb = this.customBalancers.find(x => x.name === balancer);
                                 if (cb) return cb.category;
                                 var ua = ['Teleportal', '1plus1', 'VidLink', 'Liveam', 'DTube'];
-                                var anime = ['AnimeON', 'Mikai', 'BamBoo', 'AnimeLib', 'Shikimori'];
+                                var anime = ['AnimeON', 'Mikai', 'BamBoo', 'UFDub', 'AnimeLib', 'Shikimori'];
                                 if (ua.includes(balancer)) return 'ua';
                                 if (anime.includes(balancer)) return 'anime';
                                 return 'world';

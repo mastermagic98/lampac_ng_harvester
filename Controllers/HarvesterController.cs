@@ -158,6 +158,7 @@ namespace KMM.Harvester.Controllers
             if (custom != null) return custom.GetReferer();
             if (curProvider.Contains("ASHDI", StringComparison.OrdinalIgnoreCase) || curProvider.Equals("AnimeON", StringComparison.OrdinalIgnoreCase) || curProvider.Equals("Mikai", StringComparison.OrdinalIgnoreCase)) return "https://ashdi.vip/";
             if (curProvider.Equals("BamBoo", StringComparison.OrdinalIgnoreCase)) return "https://bambooua.com/";
+            if (curProvider.Equals("UFDub", StringComparison.OrdinalIgnoreCase)) return KMM.Harvester.Extractors.Anime.UFDubExtractor.PlayerReferer;
             if (curProvider.Contains("UAflix", StringComparison.OrdinalIgnoreCase)) return "https://zetvideo.net/";
             if (curProvider.Contains("Hdvbua", StringComparison.OrdinalIgnoreCase)) return "https://hdvbua.pro/";
             if (curProvider.Contains("VidLink", StringComparison.OrdinalIgnoreCase)) return "https://vidlink.pro/";
@@ -174,6 +175,7 @@ namespace KMM.Harvester.Controllers
             if (string.IsNullOrEmpty(url)) return defaultReferer;
             if (url.Contains("ashdi.vip", StringComparison.OrdinalIgnoreCase)) return "https://ashdi.vip/";
             if (url.Contains("bambooua.com", StringComparison.OrdinalIgnoreCase)) return "https://bambooua.com/";
+            if (url.Contains("ufdub.com", StringComparison.OrdinalIgnoreCase)) return KMM.Harvester.Extractors.Anime.UFDubExtractor.PlayerReferer;
             if (url.Contains("kinovezha.tv", StringComparison.OrdinalIgnoreCase)) return "https://kinovezha.tv/";
             if (url.Contains("svitkino.online", StringComparison.OrdinalIgnoreCase)) return "https://svitkino.online/";
             if (url.Contains("tortuga.tw", StringComparison.OrdinalIgnoreCase)) return "https://tortuga.tw/";
@@ -324,6 +326,7 @@ namespace KMM.Harvester.Controllers
                 else if (source.Contains("animeon", StringComparison.OrdinalIgnoreCase)) curProvider = "AnimeON";
                 else if (source.Contains("mikai", StringComparison.OrdinalIgnoreCase)) curProvider = "Mikai";
                 else if (source.Contains("bamboo", StringComparison.OrdinalIgnoreCase)) curProvider = "BamBoo";
+                else if (source.Contains("ufdub", StringComparison.OrdinalIgnoreCase)) curProvider = "UFDub";
                 else if (source.Contains("ashdi", StringComparison.OrdinalIgnoreCase)) curProvider = "ASHDI";
                 else if (source.Contains("uaflix", StringComparison.OrdinalIgnoreCase)) curProvider = "UAflix";
                 else if (source.Contains("hdvbua", StringComparison.OrdinalIgnoreCase)) curProvider = "Hdvbua";
@@ -433,6 +436,7 @@ namespace KMM.Harvester.Controllers
 
                 StringBuilder htmlResponseBuilder = new StringBuilder(); htmlResponseBuilder.Append("<div class=\"videos__line\">");
                 string baseReferer = GetReferer(curProvider);
+                JToken movieSegs = isTv ? null : await SkipSegments.ForMovieAsync(id, imdb_id ?? entry?.ImdbId, TimeSpan.FromSeconds(2.5));
                 string itemClass = isTv ? "videos__season" : "videos__movie";
 
 
@@ -452,6 +456,7 @@ namespace KMM.Harvester.Controllers
                                 if (string.IsNullOrEmpty(mediaInfo.finalStreamUrl)) continue;
                                 var pObjReg = JObject.Parse(VideoTpl.ToJson(mediaInfo.actionType, mediaInfo.finalStreamUrl, searchTitle, subtitles: GetSubtitlesTpl(track.sub?.Replace("\\/", "/"), baseReferer), streamquality: mediaInfo.sq, hls_manifest_timeout: 20000));
                                 pObjReg["title"] = track.voice; pObjReg["file"] = mediaInfo.finalStreamUrl;
+                                if (movieSegs != null) pObjReg["segments"] = movieSegs.DeepClone();
                                 htmlResponseBuilder.Append($"<div class=\"videos__item {itemClass} selector\" data-json='{JsonAttributeEncode(pObjReg.ToString(Newtonsoft.Json.Formatting.None))}'><div class=\"videos__item-title\">{HtmlEncode(track.voice)}</div></div>");
                             }
                         }
@@ -472,6 +477,7 @@ namespace KMM.Harvester.Controllers
                             if (string.IsNullOrEmpty(mediaInfo.finalStreamUrl)) continue;
                             var singlePlayObj = JObject.Parse(VideoTpl.ToJson(mediaInfo.actionType, mediaInfo.finalStreamUrl, searchTitle, subtitles: GetSubtitlesTpl(track.sub, baseReferer), streamquality: mediaInfo.sq, hls_manifest_timeout: 20000));
                             singlePlayObj["title"] = track.voice; singlePlayObj["file"] = mediaInfo.finalStreamUrl;
+                            if (movieSegs != null) singlePlayObj["segments"] = movieSegs.DeepClone();
                             htmlResponseBuilder.Append($"<div class=\"videos__item {itemClass} selector\" data-json='{JsonAttributeEncode(singlePlayObj.ToString(Newtonsoft.Json.Formatting.None))}'><div class=\"videos__item-title\">{HtmlEncode(track.voice)}</div></div>");
                         }
                     }
@@ -563,6 +569,10 @@ namespace KMM.Harvester.Controllers
                         var mS = Regex.Match(season.Name, "(?:(\\d+)\\s*(?:сезон|season))", RegexOptions.IgnoreCase);
                         int parsedSeasonNum = (mS.Success && int.TryParse(mS.Groups[1].Value, out int sn)) ? sn : (s + 1);
 
+                        // Кнопка «Пропустити інтро»: TheIntroDB / AniSkip за номерами серій, не довше 2.5 с (далі — з кешу).
+                        int EpNum(int i) { var m = Regex.Match(season.Eps[i].Name, "(?:(\\d+)\\s*(?:серія|episode))", RegexOptions.IgnoreCase); return (m.Success && int.TryParse(m.Groups[1].Value, out int n)) ? n : (i + 1); }
+                        var skipSegs = await SkipSegments.ForEpisodesAsync(id, entry?.ImdbId, parsedSeasonNum, Enumerable.Range(0, season.Eps.Count).Select(EpNum), TimeSpan.FromSeconds(2.5));
+
                         for (int i = 0; i < season.Eps.Count; i++) {
                             var ep = season.Eps[i];
                             var mE = Regex.Match(ep.Name, "(?:(\\d+)\\s*(?:серія|episode))", RegexOptions.IgnoreCase);
@@ -578,6 +588,7 @@ namespace KMM.Harvester.Controllers
 
                                 var eObjReg = JObject.Parse(VideoTpl.ToJson(mediaInfo.actionType, mediaInfo.finalStreamUrl, ep.Name, subtitles: GetSubtitlesTpl(ep.SubUrl, baseReferer), streamquality: mediaInfo.sq, hls_manifest_timeout: 90000));
                                 eObjReg["title"] = ep.Name; eObjReg["season"] = parsedSeasonNum; eObjReg["episode"] = parsedEpNum; eObjReg["file"] = mediaInfo.finalStreamUrl;
+                                if (skipSegs.TryGetValue(parsedEpNum, out var seg)) eObjReg["segments"] = seg;
                                 string vNameClean = GetCleanVoiceName(activeVoice);
                                 if (!string.IsNullOrEmpty(vNameClean)) { eObjReg["voice_name"] = vNameClean; eObjReg["translation"] = vNameClean; }
 
@@ -653,15 +664,19 @@ namespace KMM.Harvester.Controllers
                 else if (u.StartsWith(KMM.Harvester.Extractors.Anime.AnimeOnExtractor.Marker))
                     vod = await KMM.Harvester.Extractors.Anime.AnimeOnExtractor.EpisodeVodUrlAsync(_vodClient, VodHost("AnimeON", "https://animeon.club"), u.Substring(KMM.Harvester.Extractors.Anime.AnimeOnExtractor.Marker.Length));
 
+                bool moon = KMM.Harvester.Extractors.Anime.MoonAnime.IsMoonUrl(vod);
                 if (!string.IsNullOrEmpty(vod)) {
                     if (vod.Contains(".m3u8") || vod.Contains(".mp4")) streamUrl = vod;
+                    else if (moon) streamUrl = (await KMM.Harvester.Extractors.Anime.MoonAnime.ResolveAsync(vod)).file;
                     else streamUrl = (await KMM.Harvester.Extractors.Anime.AshdiVod.ResolveAsync(vod)).file;
                 }
                 if (string.IsNullOrEmpty(streamUrl)) { AppLogger.Log($"[VOD] ❌ Не вдалося отримати потік: {u}"); if (play) return NotFound(); return Content("{}", "application/json"); }
-                hybridCache.Set(cacheKey, streamUrl, DateTime.Now.AddHours(3));
+                // Посилання Moon підписане й живе близько 2 годин, тож кешуємо його коротше.
+                hybridCache.Set(cacheKey, streamUrl, DateTime.Now.AddHours(moon ? 0.75 : 3));
             }
 
-            string proxied = SafeHostStreamProxy(streamUrl, GetDynamicReferer(streamUrl, "https://ashdi.vip/"));
+            string streamReferer = streamUrl.Contains("moonanime", StringComparison.OrdinalIgnoreCase) ? KMM.Harvester.Extractors.Anime.MoonAnime.Referer : GetDynamicReferer(streamUrl, "https://ashdi.vip/");
+            string proxied = SafeHostStreamProxy(streamUrl, streamReferer);
             if (play) return Redirect(proxied);
             Response.Headers.TryAdd("Access-Control-Allow-Origin", "*");
             var epObj = JObject.Parse(VideoTpl.ToJson("play", proxied, "VOD", httpContext: HttpContext));

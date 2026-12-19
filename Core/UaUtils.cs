@@ -56,6 +56,7 @@ namespace KMM.Harvester.Core
             if (provider.Contains("AnimeON", StringComparison.OrdinalIgnoreCase)) return "https://animeon.club/favicon.ico";
             if (provider.Contains("Mikai", StringComparison.OrdinalIgnoreCase)) return "https://mikai.me/favicon.ico";
             if (provider.Contains("BamBoo", StringComparison.OrdinalIgnoreCase)) return "https://bambooua.com/templates/Bamboo/images/favicon.ico";
+            if (provider.Contains("UFDub", StringComparison.OrdinalIgnoreCase)) return "https://ufdub.com/templates/anime-light/images/favicon.png";
             return "";
         }
     }

@@ -38,6 +38,16 @@ namespace KMM.Harvester.Extractors.Ashdi
         /// <summary>Чи сторінка — саме той фільм (за назвою, TMDB, IMDb, роком).</summary>
         public virtual bool AcceptPage(PageCheck page) => page.AnyMatch;
 
+        /// <summary>
+        /// Сайт віддає плеєр Ashdi через свій API (Makhno, Kinostrain), а не через пошук DLE.
+        /// Тоді замість пошуку викликається ResolveDirectAsync.
+        /// </summary>
+        public virtual bool IsDirect => false;
+
+        /// <summary>Плеєр через API сайту. null — не знайдено. Викликається лише коли IsDirect.</summary>
+        public virtual Task<AshdiDirectResult> ResolveDirectAsync(HttpClient client, string baseDomain, AshdiQuery q, CancellationToken ct)
+            => Task.FromResult<AshdiDirectResult>(null);
+
         /// <summary>Додаткові адреси плеєрів зі сторінки, які пробуються перед звичайними iframe.</summary>
         public virtual IEnumerable<string> ExtraPlayerUrls(string pageHtml) => Enumerable.Empty<string>();
 

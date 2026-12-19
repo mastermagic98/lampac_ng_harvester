@@ -40,6 +40,7 @@ namespace KMM.Harvester
                 if (ModInit.AnimeONSettings != null) ModInit.AnimeONSettings.enable = false;
                 if (ModInit.MikaiSettings != null) ModInit.MikaiSettings.enable = false;
                 if (ModInit.BamBooSettings != null) ModInit.BamBooSettings.enable = false;
+                if (ModInit.UFDubSettings != null) ModInit.UFDubSettings.enable = false;
 
                 if (ModInit.UAkinoTVSettings != null) {
                     ModInit.UAkinoTVSettings.enable = true;
@@ -85,6 +86,7 @@ namespace KMM.Harvester
             if (args != null && args.isanime) {
                 AddIfEnabled(ModInit.AnimeONSettings, "kmm_animeon", "AnimeON");
                 AddIfEnabled(ModInit.MikaiSettings, "kmm_mikai", "Mikai");
+                AddIfEnabled(ModInit.UFDubSettings, "kmm_ufdub", "UFDub");
             }
             if (args != null && (args.isanime || asian))
                 AddIfEnabled(ModInit.BamBooSettings, "kmm_bamboo", "BamBoo");
