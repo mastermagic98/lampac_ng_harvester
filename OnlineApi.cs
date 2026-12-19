@@ -31,7 +31,6 @@ namespace KMM.Harvester
                 if (ModInit.AshdiSettings != null) ModInit.AshdiSettings.enable = false;
                 if (ModInit.UAflixSettings != null) ModInit.UAflixSettings.enable = false;
                 if (ModInit.HdvbuaSettings != null) ModInit.HdvbuaSettings.enable = false;
-                if (ModInit.FrankoSettings != null) ModInit.FrankoSettings.enable = false;
                 if (ModInit.MoviesTapeSettings != null) ModInit.MoviesTapeSettings.enable = false;
                 if (ModInit.DTubeSettings != null) ModInit.DTubeSettings.enable = false;
                 if (ModInit.VidLinkSettings != null) ModInit.VidLinkSettings.enable = false;
@@ -74,7 +73,6 @@ namespace KMM.Harvester
             AddIfEnabled(ModInit.AshdiSettings, "kmm_ashdi", "ASHDI");
             AddIfEnabled(ModInit.UAflixSettings, "kmm_uaflix", "UAflix");
             AddIfEnabled(ModInit.HdvbuaSettings, "kmm_hdvbua", "Hdvbua");
-            AddIfEnabled(ModInit.FrankoSettings, "kmm_franko", "Franko");
             AddIfEnabled(ModInit.MoviesTapeSettings, "kmm_moviestape", "MoviesTape");
             AddIfEnabled(ModInit.DTubeSettings, "kmm_dtube", "DTube");
             AddIfEnabled(ModInit.VidLinkSettings, "kmm_vidlink", "VidLink");

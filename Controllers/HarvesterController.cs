@@ -166,7 +166,6 @@ namespace KMM.Harvester.Controllers
             if (curProvider.Contains("Teleportal", StringComparison.OrdinalIgnoreCase)) return "https://teleportal.ua/";
             if (curProvider.Contains("Uaserials", StringComparison.OrdinalIgnoreCase)) return "https://uaserials.com/";
             if (curProvider.Contains("Liveam", StringComparison.OrdinalIgnoreCase)) return "https://liveam.tv/";
-            if (curProvider.Contains("Franko", StringComparison.OrdinalIgnoreCase)) return "https://franko.uacdn.online/";
             if (curProvider.Contains("MoviesTape", StringComparison.OrdinalIgnoreCase)) return "https://moviestape.lat/";
             if (curProvider.Contains("DTube", StringComparison.OrdinalIgnoreCase)) return "https://d.tube/";
             return "https://tortuga.tw/";
@@ -208,7 +207,7 @@ namespace KMM.Harvester.Controllers
         private List<(string url, string voice, string sub)> ParseTortugaFileString(string fileString, string defaultVoice, string defaultSub) {
             var result = new List<(string url, string voice, string sub)>();
             if (string.IsNullOrEmpty(fileString)) return result;
-            if (fileString.StartsWith("[YOUTUBE]") || fileString.StartsWith("[VIDLINK]") || fileString.StartsWith("[FRANKO]") || fileString.StartsWith("[TELEPORTAL_HASH]") || fileString.StartsWith("[1PLUS1_EMBED]") || fileString.StartsWith("[UAFLIX_URL]") || fileString.StartsWith("[UAFIX_LINK]") || IsVodMarker(fileString)) {
+            if (fileString.StartsWith("[YOUTUBE]") || fileString.StartsWith("[VIDLINK]") || fileString.StartsWith("[TELEPORTAL_HASH]") || fileString.StartsWith("[1PLUS1_EMBED]") || fileString.StartsWith("[UAFLIX_URL]") || fileString.StartsWith("[UAFIX_LINK]") || IsVodMarker(fileString)) {
                 result.Add((fileString, defaultVoice, defaultSub)); return result;
             }
             if (fileString.Contains("http") || fileString.Contains("//")) {
@@ -262,7 +261,6 @@ namespace KMM.Harvester.Controllers
             if (fileUrl.StartsWith("//")) fileUrl = "https:" + fileUrl;
             if (!fileUrl.Contains("http") && !fileUrl.StartsWith("[")) return ("", sq, "play", mainReferer);
             if (fileUrl.StartsWith("[YOUTUBE]")) { string ytUrl = fileUrl.Replace("[YOUTUBE]", ""); sq.Append(ytUrl, BuildQualityLabel(providerName, "Auto")); return (ytUrl, sq, "play", "https://www.youtube.com/"); }
-            if (fileUrl.StartsWith("[FRANKO]")) { string callLink = host + "/harvester/franko/video?info=" + Uri.EscapeDataString(fileUrl.Replace("[FRANKO]", "")) + "&title=" + Uri.EscapeDataString(title) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, "1080p")); return (callLink, sq, "play", "https://franko.uacdn.online/"); }
             if (fileUrl.StartsWith("[TELEPORTAL_HASH]")) { string callLink = host + "/harvester/teleportal/play/" + fileUrl.Replace("[TELEPORTAL_HASH]", "") + "/playlist.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, "Auto")); return (callLink, sq, "play", "https://teleportal.ua/"); }
             if (fileUrl.StartsWith("[1PLUS1_EMBED]")) { string callLink = host + "/harvester/1plus1/play/" + fileUrl.Replace("[1PLUS1_EMBED]", "") + "/playlist.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, "Auto")); return (callLink, sq, "play", "https://1plus1.video/"); }
             if (fileUrl.StartsWith("[UAFLIX_URL]") || fileUrl.StartsWith("[UAFIX_LINK]")) { string callLink = host + "/harvester/zetvideo/video?url=" + Uri.EscapeDataString(fileUrl.Replace("[UAFLIX_URL]", "").Replace("[UAFIX_LINK]", "")) + "&play=true#.m3u8"; sq.Append(callLink, BuildQualityLabel(providerName, "Auto")); return (callLink, sq, "play", "https://zetvideo.net/"); }
@@ -335,7 +333,6 @@ namespace KMM.Harvester.Controllers
                 else if (source.Contains("vidlink", StringComparison.OrdinalIgnoreCase)) curProvider = "VidLink";
                 else if (source.Contains("uaserials", StringComparison.OrdinalIgnoreCase)) curProvider = "Uaserials";
                 else if (source.Contains("liveam", StringComparison.OrdinalIgnoreCase)) curProvider = "Liveam";
-                else if (source.Contains("franko", StringComparison.OrdinalIgnoreCase)) curProvider = "Franko";
                 else if (source.Contains("moviestape", StringComparison.OrdinalIgnoreCase)) curProvider = "MoviesTape";
                 else if (source.Contains("dtube", StringComparison.OrdinalIgnoreCase)) curProvider = "DTube";
                 else if (source.Contains("1plus1", StringComparison.OrdinalIgnoreCase)) curProvider = "1plus1";
@@ -694,64 +691,6 @@ namespace KMM.Harvester.Controllers
                 if (key != null) return HarvesterDomains.GetCandidates(key).FirstOrDefault() ?? HarvesterDomains.DefaultUrl(key);
             }
             return fallback;
-        }
-
-        [HttpGet, Staticache(manually: true)]
-        [Route("harvester/franko/video")]
-        public async Task<ActionResult> VideoFranko(string info, string title = "", bool play = false)
-        {
-            if (info.Contains("#.m3u8")) info = info.Replace("#.m3u8", "");
-            string imdbId = info; string season = "null"; string episode = "null";
-            if (info.Contains("?s=")) { var qParts = info.Split("?s="); imdbId = qParts[0]; if (qParts.Length > 1 && qParts[1].Contains("&e=")) { var seParts = qParts[1].Split("&e="); season = seParts[0]; episode = seParts[1]; } } 
-            else if (info.Contains("_")) { var parts = info.Split('_'); imdbId = parts[0]; season = parts.Length == 3 ? parts[1] : "null"; episode = parts.Length == 3 ? parts[2] : "null"; }
-
-            string domain = "https://franko.uacdn.online";
-            string pageUrl = season != "null" && episode != "null" ? $"{domain}/show/imdb/{imdbId}?autoplay=1&season={season}&episode={episode}" : $"{domain}/show/imdb/{imdbId}?autoplay=1";
-            string fileUrl = ""; string capturedCookies = ""; string capturedUa = "";
-
-            try {
-                using var handler = new HttpClientHandler { UseCookies = true, AutomaticDecompression = DecompressionMethods.All };
-                using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(8) };
-                client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-                client.DefaultRequestHeaders.Add("Referer", domain + "/show/imdb/" + imdbId);
-                string html = await client.GetStringAsync(pageUrl);
-                int vId = 0; int tId = 0;
-                var payloadMatch = Regex.Match(html, @"window\.__PLAYER_PAYLOAD__\s*=\s*(\{.*?\});", RegexOptions.Singleline);
-                if (payloadMatch.Success) {
-                    try { var pl = JObject.Parse(payloadMatch.Groups[1].Value); vId = pl["id"]?.Value<int>() ?? 0; tId = pl["translate"]?.Value<int>() ?? 0; if (tId == 0 && pl["translations"] is JArray trs && trs.Count > 0) tId = trs[0]["id"]?.Value<int>() ?? 0; } catch {}
-                }
-                if (vId == 0) int.TryParse(Regex.Match(html, @"['""]?id['""]?\s*:\s*(\d+)").Groups[1].Value, out vId);
-                if (tId == 0) int.TryParse(Regex.Match(html, @"['""]?(?:translate|translation(?:_id)?)['""]?\s*:\s*(\d+)").Groups[1].Value, out tId);
-
-                if (vId > 0 && tId > 0) {
-                    var cookies = handler.CookieContainer.GetCookies(new Uri(domain));
-                    var cookieList = new List<string>(); foreach (Cookie c in cookies) cookieList.Add($"{c.Name}={c.Value}");
-                    capturedCookies = string.Join("; ", cookieList); capturedUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-                    var payload = new JObject { ["id"] = vId, ["translation"] = tId, ["translate"] = tId, ["season_number"] = season == "null" ? null : (int?)int.Parse(season), ["episode_number"] = episode == "null" ? null : (int?)int.Parse(episode), ["season"] = season == "null" ? null : (int?)int.Parse(season), ["episode"] = episode == "null" ? null : (int?)int.Parse(episode), ["force_cdn"] = "", ["turnstile_token"] = "" };
-                    using var req = new HttpRequestMessage(HttpMethod.Post, $"{domain}/api/player/files");
-                    req.Headers.Add("Referer", pageUrl); req.Headers.Add("Origin", domain); req.Headers.Add("X-Requested-With", "XMLHttpRequest"); req.Headers.Add("Accept", "application/json, text/javascript, */*; q=0.01");
-                    req.Content = new StringContent(payload.ToString(), Encoding.UTF8, "application/json");
-                    var res = await client.SendAsync(req);
-                    if (res.IsSuccessStatusCode) { var resStr = await res.Content.ReadAsStringAsync(); if (resStr.StartsWith("{")) { var json = JObject.Parse(resStr); fileUrl = json["file"]?.ToString() ?? json["url"]?.ToString() ?? json["media"]?.ToString(); } }
-                }
-            } catch (Exception ex) { AppLogger.Log($"[Franko Помилка] {ex.Message}"); }
-
-            string memKey = "";
-            if (string.IsNullOrEmpty(fileUrl)) {
-                var result = await universal_playwright_resolver(pageUrl, "franko");
-                if (string.IsNullOrEmpty(result.url)) { if (play) return NotFound(); return Content("{}", "application/json"); }
-                fileUrl = result.url; memKey = result.memKey;
-            } else {
-                memKey = "franko_http_" + Guid.NewGuid().ToString("N");
-                hybridCache.Set(memKey, (fileUrl, new List<HeadersModel> { new HeadersModel("Cookie", capturedCookies), new HeadersModel("User-Agent", capturedUa) }), cacheTime(240));
-            }
-
-            string finalStreamUrl = Request.Scheme + "://" + Request.Host.Value + "/harvester/pstream?url=" + Uri.EscapeDataString(fileUrl) + "&memKey=" + Uri.EscapeDataString(memKey) + "&refererBase=" + Uri.EscapeDataString(domain) + "#.m3u8";
-            if (play) return Redirect(finalStreamUrl);
-            Response.Headers.TryAdd("Access-Control-Allow-Origin", "*");
-            var epObj = JObject.Parse(VideoTpl.ToJson("play", finalStreamUrl, "Franko.UACDN", httpContext: HttpContext));
-            epObj["file"] = finalStreamUrl; epObj["hls_type"] = "hlsjs"; epObj["hls_manifest_timeout"] = 120000; epObj["subtitles"] = new JArray();
-            return Content(epObj.ToString(Newtonsoft.Json.Formatting.None), "application/json; charset=utf-8");
         }
 
         [HttpGet]

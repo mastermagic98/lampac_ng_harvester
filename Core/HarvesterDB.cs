@@ -135,6 +135,9 @@ namespace KMM.Harvester.Core
                     // Очищення сміття від старого NetflixMirror
                     item.Balancers.TryRemove("NetflixMirror", out _);
                     item.IframeUrls.TryRemove("NetflixMirror", out _);
+                    // Franko прибрано з балансерів (капча Turnstile): його записи не відтворюються.
+                    item.Balancers.TryRemove("Franko", out _);
+                    item.IframeUrls.TryRemove("Franko", out _);
                     foreach (var vp in VirtualProviders) { item.Balancers.TryRemove(vp, out _); item.IframeUrls.TryRemove(vp, out _); }
                 }
                 return dict;
