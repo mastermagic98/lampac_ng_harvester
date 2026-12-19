@@ -57,7 +57,11 @@ say "Архів у порядку ($(find "$TMP/src/Extractors" -name '*.cs' | w
 STAMP=$(date +%F_%H%M%S); BK=$ROOT/harvester_backup_$STAMP
 mkdir -p "$BK"
 cp -a "$MOD" "$BK/KMM.Harvester"
-[ -d "$ROOT/database/Harvester" ] && tar -czf "$BK/database_Harvester.tgz" -C "$ROOT/database" Harvester
+# Модуль пише базу на ходу: tar тоді повертає 1 ("file changed as we read it"), архів при цьому створено.
+if [ -d "$ROOT/database/Harvester" ]; then
+  rc=0; tar -czf "$BK/database_Harvester.tgz" --warning=no-file-changed -C "$ROOT/database" Harvester || rc=$?
+  [ "$rc" -le 1 ] || die "Не вдалося зробити копію бази (tar код $rc)."
+fi
 say "Резервна копія: $BK"
 
 # 5. Синхронізація коду модуля (старі файли видаляються, щоб не лишилось дублікатів класів)
