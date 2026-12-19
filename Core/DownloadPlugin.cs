@@ -85,7 +85,7 @@ namespace KMM.Harvester.Core
     return Lampa.Platform.is('webos') || Lampa.Platform.is('tizen') || Lampa.Platform.is('orsay') || Lampa.Platform.is('netcast');
   }
 
-  function openDownload(url) {
+  function openDownload(url, page) {
     try {
       if (typeof Android !== 'undefined' && Android.openBrowser) {
         Android.openBrowser(url);
@@ -102,7 +102,7 @@ namespace KMM.Harvester.Core
     try {
       var a = document.createElement('a');
       a.href = url;
-      a.setAttribute('download', '');
+      if (!page) a.setAttribute('download', '');
       a.target = '_blank';
       a.rel = 'noopener';
       document.body.appendChild(a);
@@ -173,6 +173,42 @@ namespace KMM.Harvester.Core
     });
   }
 
+  function showName() {
+    var act = Lampa.Activity.active();
+    var card = (act && act.movie) || {};
+    return card.name || card.title || card.original_name || card.original_title || 'Серіал';
+  }
+
+  // «Завантажити сезон»: сторінка зі списком серій (зручно на телефоні) або весь сезон одним ZIP (зручно на комп'ютері).
+  function showSeasonMenu(params) {
+    var enabled = Lampa.Controller.enabled().name;
+    var el = params.element;
+    var base = HOST + '/harvester/download/season?src=' + encodeURIComponent(el.kmm_season) + '&name=' + encodeURIComponent(showName());
+    var tv = isTv();
+    var items = [];
+    if (!tv) {
+      items.push({ title: 'Список серій для завантаження', subtitle: 'Сторінка в браузері: кожна серія окремим файлом 1080p або 720p', kmm_url: base + '&mode=page', kmm_page: true });
+      items.push({ title: 'Весь сезон одним ZIP, 1080p', subtitle: 'Серії по черзі в одному архіві; зручно на комп\'ютері', kmm_url: base + '&mode=zip&q=1080' });
+      items.push({ title: 'Весь сезон одним ZIP, 720p', subtitle: 'Менший розмір', kmm_url: base + '&mode=zip&q=720' });
+    }
+    items.push({ title: 'Скопіювати посилання на список серій', subtitle: 'Відкрийте його в браузері телефону чи комп\'ютера', kmm_url: base + '&mode=page', kmm_copy: true });
+
+    Lampa.Select.show({
+      title: 'Завантажити сезон' + (el.season ? ' ' + el.season : ''),
+      items: items,
+      onBack: function () {
+        Lampa.Controller.toggle(enabled);
+      },
+      onSelect: function (a) {
+        Lampa.Controller.toggle(enabled);
+        if (a.kmm_copy) return copy(a.kmm_url);
+        if (openDownload(a.kmm_url, a.kmm_page)) {
+          if (!a.kmm_page) Lampa.Noty.show('Завантаження сезону почалося. Серії записуються в архів по черзі, це надовго.');
+        } else copy(a.kmm_url);
+      }
+    });
+  }
+
   var other = window.lampac_online_context_menu;
   var mine = {
     push: function (menu, extra, params) {
@@ -184,12 +220,20 @@ namespace KMM.Harvester.Core
       if (extra && (extra.file || extra.quality)) {
         menu.push({ title: 'Завантажити на пристрій', kmm_download: true, kmm_extra: extra });
       }
+      if (params && params.element && params.element.kmm_season) {
+        menu.push({ title: 'Завантажити сезон', kmm_season: true });
+      }
     },
     onSelect: function (a, params) {
       if (other && other.onSelect) {
         try {
           other.onSelect(a, params);
         } catch (e) {}
+      }
+      if (a && a.kmm_season) {
+        setTimeout(function () {
+          showSeasonMenu(params);
+        }, 50);
       }
       if (a && a.kmm_download) {
         // Онлайн-плагін після цього повертає фокус на список, тож меню показуємо трохи пізніше.

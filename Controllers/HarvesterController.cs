@@ -591,6 +591,8 @@ namespace KMM.Harvester.Controllers
                                 if (skipSegs.TryGetValue(parsedEpNum, out var seg)) eObjReg["segments"] = seg;
                                 string vNameClean = GetCleanVoiceName(activeVoice);
                                 if (!string.IsNullOrEmpty(vNameClean)) { eObjReg["voice_name"] = vNameClean; eObjReg["translation"] = vNameClean; }
+                                // Для плагіна завантаження: звідки взяти весь сезон цієї озвучки («Завантажити сезон»).
+                                eObjReg["kmm_season"] = host + "/lite/kmm_" + sourceKey + "?id=" + id + "&title=" + Uri.EscapeDataString(title) + "&serial=1&s=" + s + "&t=" + Uri.EscapeDataString(activeVoice) + provQuery;
 
                                 epsArray.Add(eObjReg);
                                 htmlBuilder.Append($"<div class=\"videos__item videos__episode selector\" data-json='{JsonAttributeEncode(eObjReg.ToString(Newtonsoft.Json.Formatting.None))}'><div class=\"videos__item-title\">{HtmlEncode(ep.Name)}</div></div>");

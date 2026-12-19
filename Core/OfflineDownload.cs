@@ -125,7 +125,7 @@ namespace KMM.Harvester.Core
         /// Тут воно перетворюється на локальне посилання, яке сервер може відкрити сам через свій же проксі.
         /// Сторонні адреси не приймаються, щоб ендпоінт не став відкритим проксі.
         /// </summary>
-        public static Source ToLocal(string url, HttpContext ctx)
+        public static Source ToLocal(string url, HttpContext ctx, bool trusted = false)
         {
             if (string.IsNullOrWhiteSpace(url)) return new Source { Error = "Немає посилання" };
             url = url.Trim();
@@ -136,14 +136,12 @@ namespace KMM.Harvester.Core
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != "http" && uri.Scheme != "https"))
                 return new Source { Error = "Невірне посилання" };
 
-            if (!IsOwnHost(uri, ctx))
+            if (!trusted && !IsOwnHost(uri, ctx))
                 return new Source { Error = "Завантажити можна лише потік, який віддає цей сервер" };
 
             // Якщо в init.conf задано listen.host, проксі Lampac пише в плейлисти саме цю адресу.
             // Тоді й перший запит робимо на неї, щоб усі запити ffmpeg ішли з однієї IP (посилання на сегменти прив'язані до IP).
-            string local = string.IsNullOrWhiteSpace(CoreInit.conf.listen.host)
-                ? $"http://{LocalHost()}:{CoreInit.conf.listen.port}"
-                : CoreInit.Host(ctx).TrimEnd('/');
+            string local = LocalBase(ctx);
             string path = uri.AbsolutePath;
 
             if (path.StartsWith("/proxy/", StringComparison.OrdinalIgnoreCase))
@@ -169,6 +167,10 @@ namespace KMM.Harvester.Core
             return new Source { Url = local + uri.PathAndQuery };
         }
 
+        static string LocalBase(HttpContext ctx) => string.IsNullOrWhiteSpace(CoreInit.conf.listen.host)
+            ? $"http://{LocalHost()}:{CoreInit.conf.listen.port}"
+            : CoreInit.Host(ctx).TrimEnd('/');
+
         static string LocalHost()
         {
             string h = CoreInit.conf.listen.localhost;
@@ -192,6 +194,104 @@ namespace KMM.Harvester.Core
             try { Add(new Uri(CoreInit.Host(ctx)).Authority); } catch { }
 
             return hosts.Contains(uri.Authority) || hosts.Contains(uri.Host);
+        }
+        #endregion
+
+
+        #region Сезон
+        public class Episode
+        {
+            public int Season;
+            public int Number;
+            public string Title;
+            public string File;
+            public Dictionary<string, string> Quality = new Dictionary<string, string>();
+
+            /// <summary>Найвища якість, що не перевищує бажану; якщо міток немає, основне посилання (якість підбере master-плейлист).</summary>
+            public string Pick(int wanted)
+            {
+                string best = null; int bestH = -1;
+                foreach (var kv in Quality)
+                {
+                    int h = HeightOf(kv.Key);
+                    if (h > 0 && h <= wanted && h > bestH) { best = kv.Value; bestH = h; }
+                }
+                string u = best ?? File ?? Quality.Values.FirstOrDefault();
+                if (u != null) { int or = u.IndexOf(" or ", StringComparison.Ordinal); if (or > 0) u = u.Substring(0, or); }
+                return u;
+            }
+        }
+
+        public static int HeightOf(string label)
+        {
+            var m = Regex.Match(label ?? "", "(\\d{3,4})p", RegexOptions.IgnoreCase);
+            if (m.Success) return int.Parse(m.Groups[1].Value);
+            if (Regex.IsMatch(label ?? "", "4k|uhd", RegexOptions.IgnoreCase)) return 2160;
+            return 0;
+        }
+
+        static readonly Dictionary<string, (DateTime at, List<Episode> list)> _seasonCache = new Dictionary<string, (DateTime, List<Episode>)>();
+
+        /// <summary>
+        /// Список серій сезону: сервер сам викликає той самий /lite/kmm_... ?s=&t=, що й Lampa (rjson), від імені локального запиту.
+        /// Приймаються лише адреси балансерів Harvester на цьому сервері.
+        /// </summary>
+        public static async Task<(List<Episode> list, string error)> SeasonEpisodes(string src, HttpContext ctx, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(src) || !Uri.TryCreate(src.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != "http" && uri.Scheme != "https"))
+                return (null, "Невірне посилання на сезон");
+            if (!IsOwnHost(uri, ctx) || !Regex.IsMatch(uri.AbsolutePath, "^/lite/kmm_[A-Za-z0-9_]+$"))
+                return (null, "Сезон можна завантажити лише з балансерів Harvester цього сервера");
+
+            string query = Regex.Replace(uri.Query, "([?&])(rjson|play|e)=[^&]*", "$1").Trim('?', '&');
+            if (!Regex.IsMatch(query, "(^|&)s=\\d+")) return (null, "У посиланні немає номера сезону");
+            string url = LocalBase(ctx) + uri.AbsolutePath + "?" + query + "&rjson=true";
+
+            lock (_seasonCache)
+            {
+                if (_seasonCache.TryGetValue(url, out var c) && (DateTime.UtcNow - c.at).TotalMinutes < 20) return (c.list, null);
+            }
+
+            string body;
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                // Локальний запит Lampac: без облікового запису глядача, як це роблять інші модулі ядра.
+                if (!string.IsNullOrEmpty(CoreInit.rootPasswd)) req.Headers.TryAddWithoutValidation("lcrqpasswd", CoreInit.rootPasswd);
+                using var res = await _http.SendAsync(req, ct);
+                if (!res.IsSuccessStatusCode) return (null, $"Балансер відповів {(int)res.StatusCode}");
+                body = await res.Content.ReadAsStringAsync(ct);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { return (null, "Не вдалося отримати список серій: " + ex.Message); }
+
+            var list = new List<Episode>();
+            try
+            {
+                var arr = Newtonsoft.Json.Linq.JArray.Parse(body.Trim());
+                foreach (var t in arr)
+                {
+                    var ep = new Episode
+                    {
+                        Season = (int?)t["season"] ?? 0,
+                        Number = (int?)t["episode"] ?? (list.Count + 1),
+                        Title = (string)t["title"],
+                        File = (string)(t["file"] ?? t["url"])
+                    };
+                    if (t["quality"] is Newtonsoft.Json.Linq.JObject q)
+                        foreach (var p in q.Properties()) if (p.Value.Type == Newtonsoft.Json.Linq.JTokenType.String) ep.Quality[p.Name] = (string)p.Value;
+                    if (!string.IsNullOrEmpty(ep.File) || ep.Quality.Count > 0) list.Add(ep);
+                }
+            }
+            catch { return (null, "Балансер не віддав список серій"); }
+
+            if (list.Count == 0) return (null, "У сезоні немає серій з відео");
+            lock (_seasonCache)
+            {
+                foreach (var k in _seasonCache.Where(x => (DateTime.UtcNow - x.Value.at).TotalMinutes > 20).Select(x => x.Key).ToList()) _seasonCache.Remove(k);
+                _seasonCache[url] = (DateTime.UtcNow, list);
+            }
+            return (list, null);
         }
         #endregion
 
@@ -312,6 +412,103 @@ namespace KMM.Harvester.Core
         static string Resolve(Uri baseUri, string u)
         {
             try { return new Uri(baseUri, u).ToString(); } catch { return u; }
+        }
+        #endregion
+
+
+        #region Запуск
+        public class PumpResult
+        {
+            public bool Started;
+            public long Sent;
+            public int ExitCode = -1;
+            public string Error;
+        }
+
+        /// <summary>
+        /// Запускає ffmpeg і переписує його вихід у потік, який відкриває open() (тіло відповіді або запис ZIP).
+        /// open() викликається лише після перших байтів відео, тож при помилці джерела нічого не записано.
+        /// </summary>
+        public static async Task<PumpResult> Pump(Plan plan, string title, Func<Task<Stream>> open, CancellationToken ct)
+        {
+            var r = new PumpResult();
+            var stderr = new StringBuilder();
+            var buf = new byte[256 * 1024];
+
+            // Друга спроба без фільтра AAC: він потрібен майже завжди, але ламає рідкісні потоки з AC3/MP3.
+            foreach (bool aacFix in new[] { true, false })
+            {
+                lock (stderr) stderr.Clear();
+                Process proc;
+                try { proc = Process.Start(BuildFfmpeg(plan, title, aacFix)); }
+                catch (Exception ex) { r.Error = "Не вдалося запустити ffmpeg: " + ex.Message; return r; }
+
+                using (proc)
+                {
+                    var errTask = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            string line;
+                            while ((line = await proc.StandardError.ReadLineAsync()) != null)
+                                lock (stderr) { if (stderr.Length < 8000) stderr.AppendLine(line); }
+                        }
+                        catch { }
+                    });
+
+                    try
+                    {
+                        var output = proc.StandardOutput.BaseStream;
+                        int first;
+                        using (var startCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                        {
+                            startCts.CancelAfter(TimeSpan.FromSeconds(90));
+                            try { first = await output.ReadAsync(buf, 0, buf.Length, startCts.Token); }
+                            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { first = 0; }
+                        }
+
+                        if (first <= 0)
+                        {
+                            try { if (!proc.HasExited) proc.Kill(true); } catch { }
+                            await Task.WhenAny(errTask, Task.Delay(2000));
+                            string err; lock (stderr) err = stderr.ToString();
+                            if (aacFix && err.Contains("bitstream filter")) continue;
+                            r.Error = "Джерело не віддало відео. " + Tail(err);
+                            return r;
+                        }
+
+                        var target = await open();
+                        r.Started = true;
+                        await target.WriteAsync(buf, 0, first, ct);
+                        r.Sent += first;
+                        int n;
+                        while ((n = await output.ReadAsync(buf, 0, buf.Length, ct)) > 0)
+                        {
+                            await target.WriteAsync(buf, 0, n, ct);
+                            r.Sent += n;
+                        }
+                        await target.FlushAsync(ct);
+
+                        await proc.WaitForExitAsync(CancellationToken.None);
+                        await Task.WhenAny(errTask, Task.Delay(2000));
+                        r.ExitCode = proc.ExitCode;
+                        if (proc.ExitCode != 0) { string err; lock (stderr) err = stderr.ToString(); r.Error = $"ffmpeg завершився з кодом {proc.ExitCode}. " + Tail(err); }
+                        return r;
+                    }
+                    finally
+                    {
+                        try { if (!proc.HasExited) proc.Kill(true); } catch { }
+                    }
+                }
+            }
+            return r;
+        }
+
+        public static string Tail(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            s = s.Replace("\r", "").Trim();
+            return s.Length > 300 ? s.Substring(s.Length - 300) : s;
         }
         #endregion
 
