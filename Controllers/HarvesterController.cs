@@ -158,6 +158,7 @@ namespace KMM.Harvester.Controllers
             if (custom != null) return custom.GetReferer();
             if (curProvider.Contains("ASHDI", StringComparison.OrdinalIgnoreCase) || curProvider.Equals("AnimeON", StringComparison.OrdinalIgnoreCase) || curProvider.Equals("Mikai", StringComparison.OrdinalIgnoreCase)) return "https://ashdi.vip/";
             if (curProvider.Equals("BamBoo", StringComparison.OrdinalIgnoreCase)) return "https://bambooua.com/";
+            if (curProvider.Equals("UFDub", StringComparison.OrdinalIgnoreCase)) return KMM.Harvester.Extractors.Anime.UFDubExtractor.PlayerReferer;
             if (curProvider.Contains("UAflix", StringComparison.OrdinalIgnoreCase)) return "https://zetvideo.net/";
             if (curProvider.Contains("Hdvbua", StringComparison.OrdinalIgnoreCase)) return "https://hdvbua.pro/";
             if (curProvider.Contains("VidLink", StringComparison.OrdinalIgnoreCase)) return "https://vidlink.pro/";
@@ -175,6 +176,7 @@ namespace KMM.Harvester.Controllers
             if (string.IsNullOrEmpty(url)) return defaultReferer;
             if (url.Contains("ashdi.vip", StringComparison.OrdinalIgnoreCase)) return "https://ashdi.vip/";
             if (url.Contains("bambooua.com", StringComparison.OrdinalIgnoreCase)) return "https://bambooua.com/";
+            if (url.Contains("ufdub.com", StringComparison.OrdinalIgnoreCase)) return KMM.Harvester.Extractors.Anime.UFDubExtractor.PlayerReferer;
             if (url.Contains("kinovezha.tv", StringComparison.OrdinalIgnoreCase)) return "https://kinovezha.tv/";
             if (url.Contains("svitkino.online", StringComparison.OrdinalIgnoreCase)) return "https://svitkino.online/";
             if (url.Contains("tortuga.tw", StringComparison.OrdinalIgnoreCase)) return "https://tortuga.tw/";
@@ -326,6 +328,7 @@ namespace KMM.Harvester.Controllers
                 else if (source.Contains("animeon", StringComparison.OrdinalIgnoreCase)) curProvider = "AnimeON";
                 else if (source.Contains("mikai", StringComparison.OrdinalIgnoreCase)) curProvider = "Mikai";
                 else if (source.Contains("bamboo", StringComparison.OrdinalIgnoreCase)) curProvider = "BamBoo";
+                else if (source.Contains("ufdub", StringComparison.OrdinalIgnoreCase)) curProvider = "UFDub";
                 else if (source.Contains("ashdi", StringComparison.OrdinalIgnoreCase)) curProvider = "ASHDI";
                 else if (source.Contains("uaflix", StringComparison.OrdinalIgnoreCase)) curProvider = "UAflix";
                 else if (source.Contains("hdvbua", StringComparison.OrdinalIgnoreCase)) curProvider = "Hdvbua";

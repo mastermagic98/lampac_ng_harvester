@@ -35,6 +35,8 @@ Extractors/
     AnimeOnExtractor.cs    animeon.club: сезони — окремі записи з imdbId; серія — мітка [ANIMEON_EP]{id}
     MikaiExtractor.cs      api.mikai.me: команди озвучення, провайдер ASHDI; серія — мітка [ASHDI_VOD]{url}
     BamBooExtractor.cs     bambooua.com: дорами, плейлист playerjs з прямими m3u8
+    UFDubExtractor.cs      ufdub.com: фандаб-студія, сезон — окрема сторінка; плеєр video.ufdub.com,
+                           серії VIDEOS.php → 302 на mp4 (розкривається під час сканування)
 ```
 
 Мітки [ANIMEON_EP], [ASHDI_VOD] перетворюються на потік лише під час відтворення

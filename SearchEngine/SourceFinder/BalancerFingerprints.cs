@@ -51,6 +51,7 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
             // Аніме-плеєри: MoonAnime потребує браузера (Playwright), тому екстрактора немає.
             new BalancerFingerprint { Name = "MoonAnime", Hosts = new[] { "moonanime.", "mooncdn." } },
             new BalancerFingerprint { Name = "Fenix", Hosts = new[] { "fenixplay." } },
+            new BalancerFingerprint { Name = "UFDub", ConfigKey = "UFDub", Direct = true, Hosts = new[] { "video.ufdub." } },
         };
 
         /// <summary>Адреси, які не є плеєрами фільму (трейлери, реклама, соцмережі).</summary>

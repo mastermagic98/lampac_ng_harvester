@@ -40,7 +40,7 @@ namespace KMM.Harvester.SearchEngine
         }
 
         /// <summary>Балансери розділу «Аніме» (аніме й азійські дорами). Перші три мають екстрактори.</summary>
-        public static readonly string[] AnimeBalancers = { "AnimeON", "Mikai", "BamBoo", "Kodik", "Anixart", "AnimeLib", "Shikimori" };
+        public static readonly string[] AnimeBalancers = { "AnimeON", "Mikai", "BamBoo", "UFDub", "Kodik", "Anixart", "AnimeLib", "Shikimori" };
 
         public static string GetBalancerCategory(string balancer) {
             string custom = CustomBalancers.GetCategory(balancer);
@@ -107,7 +107,7 @@ namespace KMM.Harvester.SearchEngine
         private static async Task<bool> SearchAnimeAsync(HttpClient client, Dictionary<string, Dictionary<string, bool>> activeSites, string title, string origTitle, int year, long tmdbId, bool isTv, string imdbId, bool animation, string targetBalancer)
         {
             var providers = new List<string>();
-            if (animation) { providers.Add("AnimeON"); providers.Add("Mikai"); }
+            if (animation) { providers.Add("AnimeON"); providers.Add("Mikai"); providers.Add("UFDub"); }
             providers.Add("BamBoo");
             providers = providers.Where(p => IsSiteActive(p, activeSites) && (string.IsNullOrEmpty(targetBalancer) || p.Equals(targetBalancer, StringComparison.OrdinalIgnoreCase))).ToList();
             if (providers.Count == 0) return false;
@@ -146,6 +146,7 @@ namespace KMM.Harvester.SearchEngine
                         if (providerName == "AnimeON") found = await new Extractors.Anime.AnimeOnExtractor(client).ExtractAsync(domain, q, tmdbId);
                         else if (providerName == "Mikai") found = await new Extractors.Anime.MikaiExtractor(client).ExtractAsync(domain, q, tmdbId);
                         else if (providerName == "BamBoo") found = await new Extractors.Anime.BamBooExtractor(client).ExtractAsync(domain, q, tmdbId);
+                        else if (providerName == "UFDub") found = await new Extractors.Anime.UFDubExtractor(client).ExtractAsync(domain, q, tmdbId);
                         attempted = true;
                     }
                     catch (Extractors.Anime.SourceDownException ex) { AppLogger.Log($"[{providerName}] ⚠️ {domain}: {ex.Message}"); MarkDomainDead(domain); }

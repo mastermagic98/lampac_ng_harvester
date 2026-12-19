@@ -35,6 +35,7 @@ namespace KMM.Harvester.Core
                     { "AnimeON", new Dictionary<string, bool> { {"animeon.club", true} } },
                     { "Mikai", new Dictionary<string, bool> { {"api.mikai.me", true} } },
                     { "BamBoo", new Dictionary<string, bool> { {"bambooua.com", true} } },
+                    { "UFDub", new Dictionary<string, bool> { {"ufdub.com", true} } },
                     { "Kodik", new Dictionary<string, bool> { {"kodik.info", false} } },
                     { "Anixart", new Dictionary<string, bool> { {"anixart.tv", false} } }
                 };

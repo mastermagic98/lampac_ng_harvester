@@ -34,6 +34,7 @@ namespace KMM.Harvester
         public static OnlinesSettings AnimeONSettings;
         public static OnlinesSettings MikaiSettings;
         public static OnlinesSettings BamBooSettings;
+        public static OnlinesSettings UFDubSettings;
 
         public void Loaded(InitspaceModel initspace)
         {
@@ -69,6 +70,7 @@ namespace KMM.Harvester
             AnimeONSettings = InitBalancer("kmm_animeon", "AnimeON", 14);
             MikaiSettings = InitBalancer("kmm_mikai", "Mikai", 15);
             BamBooSettings = InitBalancer("kmm_bamboo", "BamBoo", 16);
+            UFDubSettings = InitBalancer("kmm_ufdub", "UFDub", 17);
 
             AddSearch("kmm_uakino");
             AddSearch("kmm_tortuga");
@@ -85,6 +87,7 @@ namespace KMM.Harvester
             AddSearch("kmm_animeon");
             AddSearch("kmm_mikai");
             AddSearch("kmm_bamboo");
+            AddSearch("kmm_ufdub");
 
             // Свої балансери з адмінки (database/Harvester/custom_balancers.json).
             int customIndex = 20;
