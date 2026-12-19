@@ -48,7 +48,7 @@ namespace KMM.Harvester.SearchEngine.SourceFinder
             new BalancerFingerprint { Name = "Vidsrc", Hosts = new[] { "vidsrc.", "vidlink.", "embed.su", "2embed" } },
             new BalancerFingerprint { Name = "Moonwalk-like", Hosts = new[] { "moonwalk.", "mastarti" } },
             new BalancerFingerprint { Name = "UMT", Hosts = new[] { "umt-player", "umtvplayer" } },
-            // Аніме-плеєри: MoonAnime потребує браузера (Playwright), тому екстрактора немає.
+            // Аніме-плеєри: MoonAnime розшифровується без браузера (Extractors/Anime/MoonAnime.cs), але лише всередині AnimeON і Mikai.
             new BalancerFingerprint { Name = "MoonAnime", Hosts = new[] { "moonanime.", "mooncdn." } },
             new BalancerFingerprint { Name = "Fenix", Hosts = new[] { "fenixplay." } },
             new BalancerFingerprint { Name = "UFDub", ConfigKey = "UFDub", Direct = true, Hosts = new[] { "video.ufdub." } },

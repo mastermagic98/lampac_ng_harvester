@@ -11,7 +11,7 @@ namespace KMM.Harvester.Extractors.Anime
     /// <summary>
     /// animeon.club — українське аніме. API: /api/anime/search?text= (кожен сезон — окремий запис зі своїм imdbId і номером season),
     /// /api/player/{id}/translations (озвучки і плеєри), /api/player/{id}/episodes, /api/player/{episodeId}/episode → ashdi.vip/vod.
-    /// Беремо лише плеєр Ashdi: Moon (moonanime) потребує браузера.
+    /// Беремо плеєр Ashdi, а серії, яких на ньому немає, — з плеєра Moon (moonanime.art, MoonAnime.cs).
     /// Посилання на серію зберігається як [ANIMEON_EP]{episodeId} і розбирається під час відтворення.
     /// </summary>
     public class AnimeOnExtractor
@@ -60,22 +60,27 @@ namespace KMM.Harvester.Extractors.Anime
                     if (t["translation"]?["isSub"]?.Value<bool>() == true) continue; // лише озвучення, без субтитрів
                     int translationId = t["translation"]?["id"]?.Value<int>() ?? 0;
                     string voice = t["translation"]?["name"]?.ToString();
-                    var ashdi = (t["player"] as JArray)?.OfType<JObject>().FirstOrDefault(p => string.Equals(p["name"]?.ToString(), "Ashdi", StringComparison.OrdinalIgnoreCase));
-                    int playerId = ashdi?["id"]?.Value<int>() ?? 0;
-                    if (translationId == 0 || playerId == 0) continue;
+                    if (translationId == 0) continue;
 
-                    var ep = await AnimeHttp.GetJsonAsync(_client, $"{host}/api/player/{animeId}/episodes?take=500&skip=-1&playerId={playerId}&translationId={translationId}", referer);
-                    if (!(ep?["episodes"] is JArray eps)) continue;
-                    foreach (JObject e in eps.OfType<JObject>()) {
-                        int epId = e["id"]?.Value<int>() ?? 0;
-                        int num = e["episode"]?.Value<int>() ?? 0;
-                        if (epId > 0) tree.Add(voice, season, num, Marker + epId);
+                    // Спершу Ashdi; VoiceTree не перезаписує серію, тож Moon лише доповнює те, чого на Ashdi немає.
+                    foreach (string playerName in new[] { "Ashdi", "Moon" }) {
+                        var player = (t["player"] as JArray)?.OfType<JObject>().FirstOrDefault(p => string.Equals(p["name"]?.ToString(), playerName, StringComparison.OrdinalIgnoreCase));
+                        int playerId = player?["id"]?.Value<int>() ?? 0;
+                        if (playerId == 0) continue;
+
+                        var ep = await AnimeHttp.GetJsonAsync(_client, $"{host}/api/player/{animeId}/episodes?take=500&skip=-1&playerId={playerId}&translationId={translationId}", referer);
+                        if (!(ep?["episodes"] is JArray eps)) continue;
+                        foreach (JObject e in eps.OfType<JObject>()) {
+                            int epId = e["id"]?.Value<int>() ?? 0;
+                            int num = e["episode"]?.Value<int>() ?? 0;
+                            if (epId > 0) tree.Add(voice, season, num, Marker + epId);
+                        }
                     }
                 }
             }
 
             if (tree.EpisodeCount == 0) {
-                AppLogger.Log($"[{Provider}] ⚠️ Тайтл є, але без озвучок на плеєрі Ashdi: {q.OrigTitle ?? q.Title}");
+                AppLogger.Log($"[{Provider}] ⚠️ Тайтл є, але без озвучок на плеєрах Ashdi і Moon: {q.OrigTitle ?? q.Title}");
                 return false;
             }
 
@@ -105,12 +110,12 @@ namespace KMM.Harvester.Extractors.Anime
             return q.Year <= 0 || y <= 0 || Math.Abs(y - q.Year) <= 1;
         }
 
-        /// <summary>Під час відтворення: id серії → сторінка ashdi.vip/vod.</summary>
+        /// <summary>Під час відтворення: id серії → сторінка ashdi.vip/vod або moonanime.art/iframe.</summary>
         public static async Task<string> EpisodeVodUrlAsync(HttpClient client, string host, string episodeId) {
             try {
                 var j = await AnimeHttp.GetJsonAsync(client, $"{host.TrimEnd('/')}/api/player/{episodeId}/episode", host.TrimEnd('/') + "/");
                 string url = j?["videoUrl"]?.ToString();
-                return !string.IsNullOrEmpty(url) && url.Contains("ashdi", StringComparison.OrdinalIgnoreCase) ? url : null;
+                return !string.IsNullOrEmpty(url) && (url.Contains("ashdi", StringComparison.OrdinalIgnoreCase) || MoonAnime.IsMoonUrl(url)) ? url : null;
             } catch { return null; }
         }
     }

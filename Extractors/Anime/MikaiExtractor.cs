@@ -11,7 +11,8 @@ namespace KMM.Harvester.Extractors.Anime
     /// <summary>
     /// mikai.me (API api.mikai.me) — українське аніме від студій озвучення.
     /// /v1/anime/search?name= → /v1/anime/{id}: players[] (команда озвучення) → providers[] (ASHDI, TORTUGA, MOONANIME, FENIX) → episodes[].playLink.
-    /// Беремо провайдер ASHDI: сторінку ashdi.vip/vod/{id} зберігаємо як [ASHDI_VOD]url і розбираємо під час відтворення.
+    /// Беремо провайдер ASHDI, а серії, яких на ньому немає, — з MOONANIME (MoonAnime.cs, без браузера).
+    /// Сторінку плеєра (ashdi.vip/vod/{id} або moonanime.art/iframe/...) зберігаємо як [ASHDI_VOD]url і розбираємо під час відтворення.
     /// Кожен сезон — окремий запис; IMDb є в деталях (externalLinks.imdbId).
     /// </summary>
     public class MikaiExtractor
@@ -64,18 +65,22 @@ namespace KMM.Harvester.Extractors.Anime
                 if (!(d["players"] is JArray players)) continue;
                 foreach (JObject p in players.OfType<JObject>()) {
                     string voice = p["team"]?["name"]?.ToString();
-                    var ashdi = (p["providers"] as JArray)?.OfType<JObject>().FirstOrDefault(x => string.Equals(x["name"]?.ToString(), "ASHDI", StringComparison.OrdinalIgnoreCase));
-                    if (!(ashdi?["episodes"] is JArray eps)) continue;
-                    foreach (JObject e in eps.OfType<JObject>()) {
-                        string link = e["playLink"]?.ToString();
-                        if (string.IsNullOrEmpty(link) || !link.Contains("ashdi", StringComparison.OrdinalIgnoreCase)) continue;
-                        tree.Add(voice, season, e["number"]?.Value<int>() ?? 0, Marker + link);
+                    // Спершу Ashdi; VoiceTree не перезаписує серію, тож Moon лише доповнює те, чого на Ashdi немає.
+                    foreach (string providerName in new[] { "ASHDI", "MOONANIME" }) {
+                        var provider = (p["providers"] as JArray)?.OfType<JObject>().FirstOrDefault(x => string.Equals(x["name"]?.ToString(), providerName, StringComparison.OrdinalIgnoreCase));
+                        if (!(provider?["episodes"] is JArray eps)) continue;
+                        foreach (JObject e in eps.OfType<JObject>()) {
+                            string link = e["playLink"]?.ToString();
+                            if (string.IsNullOrEmpty(link)) continue;
+                            if (!link.Contains("ashdi", StringComparison.OrdinalIgnoreCase) && !MoonAnime.IsMoonUrl(link)) continue;
+                            tree.Add(voice, season, e["number"]?.Value<int>() ?? 0, Marker + link);
+                        }
                     }
                 }
             }
 
             if (tree.EpisodeCount == 0) {
-                AppLogger.Log($"[{Provider}] ⚠️ Тайтл є, але без озвучок на плеєрі Ashdi: {q.OrigTitle ?? q.Title}");
+                AppLogger.Log($"[{Provider}] ⚠️ Тайтл є, але без озвучок на плеєрах Ashdi і Moon: {q.OrigTitle ?? q.Title}");
                 return false;
             }
 
