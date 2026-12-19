@@ -5,7 +5,7 @@ namespace KMM.Harvester.Extractors.Hdvbua.Sites
     /// <summary>
     /// uafilm.me: DLE (lazydev dle_search). Шукає лише за українською назвою: оригінальна назва й IMDb дають 0 результатів
     /// (перевірено 18.12.2026). Плеєр у &lt;div id="watch-player" data-player-url="franko..." data-player-backup-url="https://hdvbua.pro/embed/..."&gt;.
-    /// Franko модуль бере напряму за IMDb, тут — запасний hdvbua. Сторінку приймаємо за назвою і роком; у серіалів сайт ставить рік останнього сезону
+    /// Franko за капчею Turnstile, тому беремо запасний hdvbua. Сторінку приймаємо за назвою і роком; у серіалів сайт ставить рік останнього сезону
     /// (Breaking Bad = 2013), тому тоді достатньо точної оригінальної назви на сторінці.
     /// </summary>
     public class Uafilm : HdvbuaSite
