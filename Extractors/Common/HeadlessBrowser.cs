@@ -31,6 +31,9 @@ namespace KMM.Harvester.Extractors.Common
         public static async Task<string> GetHtmlAsync(string url, Dictionary<string, string> headers, Func<string, bool> isProtected, IEnumerable<Cookie> cookies = null, string logTag = null)
         {
             string html = "";
+            // Один браузер на весь модуль і лише якщо є вільна пам'ять (див. MemoryGuard).
+            using var slot = await MemoryGuard.TryEnterBrowserAsync(logTag ?? "[Browser]", TimeSpan.FromSeconds(60));
+            if (slot == null) return html;
             using (var browser = new PlaywrightBrowser((string)null)) {
                 var page = await browser.NewPageAsync(null, headers, default, false, false, true);
                 if (page == null) return html;

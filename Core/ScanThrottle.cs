@@ -44,7 +44,21 @@ namespace KMM.Harvester.Core
         /// <summary>Скільки максимум чекати, поки користувачі закінчать пошук, перш ніж фонова задача продовжить, с.</summary>
         [JsonProperty("yield_to_users_max_sec")] public int YieldToUsersMaxSec { get; set; } = 60;
         /// <summary>Скільки пошуків від користувачів можуть іти одночасно.</summary>
-        [JsonProperty("live_parallel_searches")] public int LiveParallelSearches { get; set; } = 3;
+        [JsonProperty("live_parallel_searches")] public int LiveParallelSearches { get; set; } = 2;
+
+        // ---------- Пам'ять (сервер з 2 ГБ) ----------
+        /// <summary>Чи можуть фонові задачі запускати браузер (обхід Cloudflare): "auto" — лише якщо пам'яті 3 ГБ і більше; "true"/"false".</summary>
+        [JsonProperty("background_browser")] public string BackgroundBrowser { get; set; } = "auto";
+        /// <summary>Скільки браузерних сторінок одночасно (headed Chrome і Chromium з NG разом).</summary>
+        [JsonProperty("browser_parallel")] public int BrowserParallel { get; set; } = 1;
+        /// <summary>Не запускати браузер, якщо вільно менше N МБ.</summary>
+        [JsonProperty("browser_min_free_mb")] public int BrowserMinFreeMb { get; set; } = 450;
+        /// <summary>Фонові задачі на паузі, поки вільно менше N МБ.</summary>
+        [JsonProperty("pause_min_free_mb")] public int PauseMinFreeMb { get; set; } = 250;
+        /// <summary>Через скільки хвилин простою закривати headed Chrome.</summary>
+        [JsonProperty("browser_idle_minutes")] public int BrowserIdleMinutes { get; set; } = 2;
+        /// <summary>Скільки контекстів сайтів тримати відкритими в Chrome (кожен — окремий процес і пам'ять).</summary>
+        [JsonProperty("browser_max_contexts")] public int BrowserMaxContexts { get; set; } = 2;
 
         /// <summary>Як часто фоновий планувальник оновлює базу, год.</summary>
         [JsonProperty("scheduler_interval_hours")] public int SchedulerIntervalHours { get; set; } = 12;
@@ -275,6 +289,8 @@ namespace KMM.Harvester.Core
             public void Dispose() {
                 if (Interlocked.Exchange(ref _done, 1) == 1) return;
                 lock (_lock) { Current = null; StartedAt = null; }
+                // Після довгої задачі повертаємо пам'ять системі.
+                MemoryGuard.Collect();
             }
         }
 
@@ -287,6 +303,9 @@ namespace KMM.Harvester.Core
 
             var until = DateTime.Now.AddSeconds(p.YieldToUsersMaxSec);
             while (LiveSearches > 0 && DateTime.Now < until) await Task.Delay(1000, ct);
+
+            // Мало вільної пам'яті — чекаємо, поки звільниться, замість того щоб довести сервер до свопу.
+            await MemoryGuard.WaitForMemoryAsync(ct);
         }
     }
 }
