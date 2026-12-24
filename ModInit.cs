@@ -41,8 +41,10 @@ namespace KMM.Harvester
                 string path = ev.httpContext.Request.Path.Value;
                 // Плагін і файл завантаження відкриває браузер пристрою без облікових даних Lampa;
                 // сам ендпоінт приймає лише посилання на потоки цього ж сервера.
+                // Nightingale віддає лише «є/немає» для TMDB id.
                 if (path != null && (path.Contains("/lite/kmm_uakino/count") || path.Contains("/lite/kmm_uakino/next")
-                    || path.StartsWith("/harvester/download", StringComparison.OrdinalIgnoreCase))) {
+                    || path.StartsWith("/harvester/download", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("/harvester/nightingale", StringComparison.OrdinalIgnoreCase))) {
                     ev.requestInfo.IsAnonymousRequest = true;
                     return true;
                 }
