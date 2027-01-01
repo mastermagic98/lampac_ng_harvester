@@ -10,7 +10,8 @@ namespace KMM.Harvester.Controllers
     /// <summary>
     /// Модуль «Особи» для Lampa.
     /// /harvester/persons.js               — плагін.
-    /// /harvester/persons/popular?page=1   — популярні зараз; ua=1 — лише українські.
+    /// /harvester/persons/home             — рядки головної сторінки.
+    /// /harvester/persons/list?page=1      — усі люди; filter=actor|director|female|male|ua.
     /// /harvester/persons/search?query=    — пошук за ім'ям.
     /// /harvester/persons/info?id=17419    — біографія і фільмографія.
     /// </summary>
@@ -26,8 +27,12 @@ namespace KMM.Harvester.Controllers
         }
 
         [HttpGet]
-        [Route("harvester/persons/popular")]
-        public Task<ActionResult> Popular(int page = 1, int ua = 0) => Reply(() => Persons.Popular(Math.Clamp(page, 1, 50), ua == 1));
+        [Route("harvester/persons/home")]
+        public Task<ActionResult> Home() => Reply(Persons.Home);
+
+        [HttpGet]
+        [Route("harvester/persons/list")]
+        public Task<ActionResult> List(string filter, int page = 1) => Reply(() => Persons.List(filter, Math.Clamp(page, 1, 500)));
 
         [HttpGet]
         [Route("harvester/persons/search")]

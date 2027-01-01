@@ -80,36 +80,79 @@ namespace KMM.Harvester.Core
             }
         }
 
-        static JObject Card(long id, string name, string image)
+        static readonly Regex FilmTitle = new Regex(@"<a\b[^>]*?href=""https://getshows\.io/films/(\d+)""[^>]*>\s*([^<>]*[^<>\s])\s*</a>", RegexOptions.Compiled);
+        static readonly Regex Heading = new Regex(@"<h2\b[^>]*>(.*?)</h2>", RegexOptions.Singleline | RegexOptions.Compiled);
+        static readonly Regex Total = new Regex(@"</h1>\s*<p[^>]*>\s*([\d\s]+)<", RegexOptions.Compiled);
+        const string AllPeople = "id=\"people-heading\"";
+
+        /// <summary>Головна /persons: total — людей у каталозі, rows — рядки сайту (title, results); у рядка з фільмами type = films.</summary>
+        public static JObject Hub(string html)
         {
-            var card = new JObject { ["id"] = id, ["name"] = name };
-            var img = TmdbImage.Match(image ?? "");
-            if (img.Success) card["profile_path"] = img.Groups[1].Value;
-            return card;
+            int end = html.IndexOf(AllPeople, StringComparison.Ordinal);
+            string top = end > 0 ? html.Substring(0, end) : html;
+            var heads = Heading.Matches(top);
+            var rows = new JArray();
+            for (int i = 0; i < heads.Count; i++)
+            {
+                int from = heads[i].Index + heads[i].Length;
+                string part = top.Substring(from, (i + 1 < heads.Count ? heads[i + 1].Index : top.Length) - from);
+                var films = Films(part);
+                var items = films.Count > 0 ? films : Links(part);
+                if (items.Count < 3) continue;
+                rows.Add(new JObject { ["title"] = Text(heads[i].Groups[1].Value), ["type"] = films.Count > 0 ? "films" : "persons", ["results"] = new JArray(items) });
+            }
+            return new JObject { ["total"] = Regex.Replace(Total.Match(html).Groups[1].Value, @"\s", ""), ["rows"] = rows };
         }
 
-        /// <summary>Люди зі списку: зі schema.org, якщо він там є, інакше з карток сторінки (фільтри й пошук).</summary>
+        /// <summary>Люди зі сторінки списку чи пошуку. На головній рядки над розділом «Усі люди» пропускаються.</summary>
         public static List<JObject> People(string html)
         {
-            var list = new List<JObject>();
-            var items = Ld(html).Select(x => x["mainEntity"]?["itemListElement"] as JArray).FirstOrDefault(x => x != null);
-            if (items != null)
-            {
-                foreach (var p in items.Select(x => x["item"]).OfType<JObject>())
-                    if (long.TryParse(((string)p["url"])?.Split('/').Last(), out long id))
-                        list.Add(Card(id, (string)p["name"], (string)p["image"]));
-            }
-            return list.Count > 0 ? list : Links(html);
+            int from = html.IndexOf(AllPeople, StringComparison.Ordinal);
+            return Links(from > 0 ? html.Substring(from) : html);
         }
 
+        // «Зараз у кіно»: постер і назва окремими посиланнями, далі актори фільму.
+        static List<JObject> Films(string html)
+        {
+            var list = new List<JObject>();
+            var titles = FilmTitle.Matches(html);
+            int from = 0;
+            for (int i = 0; i < titles.Count; i++)
+            {
+                int to = i + 1 < titles.Count ? titles[i + 1].Index : html.Length;
+                // Постер іде перед назвою, після акторів попереднього фільму: беремо останнє зображення перед назвою поза <noscript>.
+                string poster = TmdbImage.Matches(html.Substring(from, titles[i].Index - from)).LastOrDefault()?.Groups[1].Value;
+                int start = titles[i].Index + titles[i].Length;
+                var film = new JObject
+                {
+                    ["id"] = long.Parse(titles[i].Groups[1].Value),
+                    ["title"] = WebUtility.HtmlDecode(titles[i].Groups[2].Value),
+                    ["note"] = string.Join(", ", Links(html.Substring(start, to - start)).Select(x => (string)x["name"])),
+                    ["media_type"] = "movie",
+                    ["source"] = "tmdb"
+                };
+                if (poster != null) film["poster_path"] = poster;
+                list.Add(film);
+                from = start;
+            }
+            return list;
+        }
+
+        static string Text(string html) => WebUtility.HtmlDecode(Regex.Replace(Regex.Replace(html, "<[^>]+>", " "), @"\s+", " ")).Trim();
+
+        // note — другий рядок картки: «Скрудж і духи Різдва · 2026», «48 років», «54 фільми й серіали».
         static List<JObject> Links(string html)
         {
             var list = new List<JObject>();
             foreach (Match m in PersonLink.Matches(html))
             {
-                var name = SpanText.Match(m.Groups[2].Value);
-                if (name.Success && long.TryParse(m.Groups[1].Value, out long id) && list.All(x => (long)x["id"] != id))
-                    list.Add(Card(id, WebUtility.HtmlDecode(name.Groups[1].Value), m.Groups[2].Value));
+                var texts = SpanText.Matches(m.Groups[2].Value).Select(x => WebUtility.HtmlDecode(x.Groups[1].Value)).Distinct().ToList();
+                if (texts.Count == 0 || !long.TryParse(m.Groups[1].Value, out long id) || list.Any(x => (long)x["id"] == id)) continue;
+                var card = new JObject { ["id"] = id, ["name"] = texts[0] };
+                var img = TmdbImage.Match(m.Groups[2].Value);
+                if (img.Success) card["profile_path"] = img.Groups[1].Value;
+                if (texts.Count > 1) card["note"] = texts[1];
+                list.Add(card);
             }
             return list;
         }

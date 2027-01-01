@@ -63,12 +63,32 @@ namespace KMM.Harvester.Core
         static Task<JObject> GetShowsList(string path, TimeSpan life) =>
             GetShowsPage(path, life, html => new JObject { ["results"] = new JArray(GetShowsPersons.People(html)) });
 
-        /// <summary>Популярні зараз; ua — лише українські. null — дані не отримано.</summary>
-        public static async Task<JObject> Popular(int page, bool ua)
+        /// <summary>Рядки головної сторінки, як на getshows.io/persons. Без сайту — лише популярні з TMDB.</summary>
+        public static async Task<JObject> Home()
         {
-            var list = await GetShowsList($"/persons?{(ua ? "ua=1&" : "")}page={page}", TimeSpan.FromHours(12));
-            if (list?["results"].HasValues == true) return list;
-            if (ua) return new JObject { ["results"] = new JArray() }; // у TMDB такого списку немає
+            // «Народилися сьогодні» міняється щодня.
+            var hub = await GetShowsPage("/persons", TimeSpan.FromHours(4), GetShowsPersons.Hub);
+            if (hub?["rows"].HasValues == true) return hub;
+            var popular = People(await Get("person/popular", "language=uk-UA&page=1", TimeSpan.FromHours(12)), onlyKnown: true);
+            return popular == null ? null : new JObject
+            {
+                ["total"] = "",
+                ["rows"] = new JArray(new JObject { ["title"] = "Зараз популярні", ["type"] = "persons", ["results"] = popular["results"] })
+            };
+        }
+
+        static readonly Dictionary<string, string> Filters = new Dictionary<string, string>
+        {
+            ["actor"] = "prof=actor&", ["director"] = "prof=director&", ["female"] = "gender=female&", ["male"] = "gender=male&", ["ua"] = "ua=1&"
+        };
+
+        /// <summary>Усі люди: filter — ключ Filters або порожньо. Без сайту працює лише список без фільтра (TMDB).</summary>
+        public static async Task<JObject> List(string filter, int page)
+        {
+            string query = Filters.GetValueOrDefault(filter ?? "", "");
+            var list = await GetShowsList($"/persons?{query}page={page}", TimeSpan.FromHours(12));
+            if (list != null) return list;
+            if (query != "") return null;
             return People(await Get("person/popular", $"language=uk-UA&page={page}", TimeSpan.FromHours(12)), onlyKnown: true);
         }
 
@@ -106,7 +126,9 @@ namespace KMM.Harvester.Core
             {
                 if (p.Value<bool?>("adult") == true) continue;
                 if (onlyKnown && (string.IsNullOrEmpty((string)p["profile_path"]) || !p["known_for"].HasValues)) continue;
-                list.Add(Pick(p, "id", "name", "original_name", "profile_path", "gender", "known_for_department"));
+                var card = Pick(p, "id", "name", "profile_path", "gender", "known_for_department");
+                card["note"] = string.Join(", ", Items(p["known_for"]).Select(x => (string)(x["title"] ?? x["name"])).Where(x => !string.IsNullOrEmpty(x)).Take(2));
+                list.Add(card);
             }
             return new JObject { ["results"] = list };
         }
