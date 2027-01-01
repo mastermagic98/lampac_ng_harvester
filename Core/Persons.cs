@@ -11,7 +11,7 @@ namespace KMM.Harvester.Core
 {
     /// <summary>
     /// Дані для модуля «Особи» (Core/PersonsPlugin.cs): популярні актори, пошук за ім'ям, сторінка особи.
-    /// Люди, біографія, нагороди й колеги беруться з getshows.io (GetShows), фільмографія — з TMDB:
+    /// Люди, біографія, нагороди й колеги беруться з getshows.io (GetShowsPersons), фільмографія — з TMDB:
     /// id людей однакові, а картки з TMDB id відкриваються в Lampa і перевіряються через UaFlag.
     /// Якщо getshows.io недоступний або людини там немає, усе береться з TMDB.
     /// </summary>
@@ -53,7 +53,7 @@ namespace KMM.Harvester.Core
             string key = "gs:" + path;
             if (_cache.TryGetValue(key, out var hit) && hit.until > DateTime.UtcNow) return hit.json;
 
-            string html = await GetShows.Page(path);
+            string html = await GetShowsPersons.Page(path);
             if (html == null) return null;
             var json = html == "" ? null : parse(html);
             Remember(key, json, life);
@@ -61,7 +61,7 @@ namespace KMM.Harvester.Core
         }
 
         static Task<JObject> GetShowsList(string path, TimeSpan life) =>
-            GetShowsPage(path, life, html => new JObject { ["results"] = new JArray(GetShows.People(html)) });
+            GetShowsPage(path, life, html => new JObject { ["results"] = new JArray(GetShowsPersons.People(html)) });
 
         /// <summary>Популярні зараз; ua — лише українські. null — дані не отримано.</summary>
         public static async Task<JObject> Popular(int page, bool ua)
@@ -90,7 +90,7 @@ namespace KMM.Harvester.Core
 
         public static async Task<JObject> Info(long id)
         {
-            var site = GetShowsPage($"/persons/{id}", TimeSpan.FromHours(24), GetShows.Person);
+            var site = GetShowsPage($"/persons/{id}", TimeSpan.FromHours(24), GetShowsPersons.Person);
             var src = await Get($"person/{id}", "language=uk-UA&append_to_response=combined_credits,translations", TimeSpan.FromHours(24));
             var extra = await site;
             return src == null ? null : Page(src, extra, UaFlag.Check);
@@ -111,7 +111,7 @@ namespace KMM.Harvester.Core
             return new JObject { ["results"] = list };
         }
 
-        /// <summary>Сторінка особи: src — відповідь TMDB, extra — GetShows.Person або null, uaFlag(id, isTv) — значення UaFlag.</summary>
+        /// <summary>Сторінка особи: src — відповідь TMDB, extra — GetShowsPersons.Person або null, uaFlag(id, isTv) — значення UaFlag.</summary>
         public static JObject Page(JObject src, JObject extra, Func<long, bool, int> uaFlag)
         {
             var person = Pick(src, "id", "name", "profile_path", "birthday", "deathday", "place_of_birth", "known_for_department", "gender");

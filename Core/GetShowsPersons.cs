@@ -14,7 +14,7 @@ namespace KMM.Harvester.Core
     /// Читає сторінки людей з getshows.io. API сайт не має, але в сторінках є розмітка schema.org (JSON-LD),
     /// а id людей збігаються з TMDB. robots.txt просить паузу 1 с між запитами: запити йдуть по одному.
     /// </summary>
-    public static class GetShows
+    public static class GetShowsPersons
     {
         public const string Host = "https://getshows.io";
         static readonly TimeSpan Gap = TimeSpan.FromSeconds(1);
