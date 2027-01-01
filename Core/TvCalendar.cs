@@ -1,20 +1,27 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace KMM.Harvester.Core
 {
-    /// <summary>Серія в календарі: вихід оригіналу (getshows.io або TMDb) і поява українською на наших сайтах.</summary>
+    /// <summary>Серія в календарі: вихід оригіналу (TVmaze або TMDb) і поява українською на наших сайтах.</summary>
     public class CalendarEpisode
     {
         public int S { get; set; }
         public int E { get; set; }
-        /// <summary>Позначка getshows.io: «Новий серіал», «Прем'єра сезону», «Фінал сезону».</summary>
-        public string Mark { get; set; }
+        public string Name { get; set; }
         /// <summary>Дата виходу оригіналу в країні показу, yyyy-MM-dd.</summary>
         public string Date { get; set; }
+        /// <summary>Точний час виходу (UTC); null — відома лише дата.</summary>
+        public DateTime? AirUtc { get; set; }
 
         /// <summary>Серія є українською хоча б на одному сайті.</summary>
         public bool Ua { get; set; }
@@ -24,13 +31,13 @@ namespace KMM.Harvester.Core
         public DateTime? UaMissingAt { get; set; }
 
         [JsonIgnore]
-        public DateTime AirTime => DateTime.TryParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var d) ? d : DateTime.MaxValue;
+        public DateTime AirTime => AirUtc ?? (DateTime.TryParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var d) ? d : DateTime.MaxValue);
     }
 
     /// <summary>
-    /// Календар серій. Дати оригіналу — getshows.io (див. GetShowsCalendar), для серіалів, яких там немає, —
-    /// остання й наступна серія з TMDb.
+    /// Календар серій. Дати оригіналу — api.tvmaze.com (без ключа, CC BY-SA, не більше 20 запитів за 10 с),
+    /// для серіалів, яких там немає, — остання й наступна серія з TMDb.
     /// Дати дубляжу ці джерела не дають, тому її визначаємо самі: за появою серії в плейлистах балансерів.
     /// </summary>
     public static class TvCalendar
@@ -40,12 +47,69 @@ namespace KMM.Harvester.Core
         /// <summary>Скільки днів після виходу оригіналу чекаємо на дубляж.</summary>
         public const int AwaitDays = 30;
 
-        /// <summary>Оновлює item.Calendar. fresh — серії з getshows.io; null — там серіалу немає, беремо дані TMDb з бази.</summary>
-        public static void Refresh(MediaItem item, List<CalendarEpisode> fresh, DateTime now) {
-            item.CalendarFromGetShows = fresh != null && fresh.Count > 0;
-            Merge(item, item.CalendarFromGetShows ? fresh : FromTmdb(item), now);
+        private const string Api = "https://api.tvmaze.com";
+
+        /// <summary>Оновлює item.Calendar. Мережеві помилки кидає назовні: календар тоді не змінюється.</summary>
+        public static async Task RefreshAsync(HttpClient client, MediaItem item, CancellationToken ct) {
+            int id = item.TvMazeId;
+            // Серіал могли додати на TVmaze пізніше, тому «немає» (-1) щоразу перевіряємо знову.
+            if (id <= 0) id = await LookupAsync(client, item, ct);
+            List<CalendarEpisode> fresh = null;
+            if (id > 0) {
+                if (await GetAsync(client, $"{Api}/shows/{id}/episodes", ct) is JArray arr) fresh = Parse(arr);
+                else id = 0; // запис на TVmaze видалено або об'єднано з іншим — наступного разу знайдемо заново
+            }
+
+            var now = DateTime.UtcNow;
+            item.TvMazeId = id;
+            Merge(item, fresh ?? FromTmdb(item), now);
             SyncUa(item, searched: false, now);
             item.CalendarCheckedAt = now;
+        }
+
+        /// <summary>Id серіалу на TVmaze за IMDb, далі за TheTVDB (обидва id дає TMDb). -1 — там його немає.</summary>
+        private static async Task<int> LookupAsync(HttpClient client, MediaItem item, CancellationToken ct) {
+            async Task<int> By(string kind, string value) {
+                if (string.IsNullOrEmpty(value)) return 0;
+                var show = await GetAsync(client, $"{Api}/lookup/shows?{kind}={Uri.EscapeDataString(value)}", ct);
+                return show?["id"]?.Value<int?>() ?? 0;
+            }
+            string known = item.ImdbId != null && item.ImdbId.StartsWith("tt") ? item.ImdbId : null;
+            int id = await By("imdb", known);
+            if (id > 0) return id;
+
+            var ids = await GetAsync(client, $"https://api.themoviedb.org/3/tv/{item.TmdbId}/external_ids?api_key={TvInfo.TmdbApiKey}", ct);
+            string imdb = ids?["imdb_id"]?.ToString();
+            if (imdb != known) id = await By("imdb", imdb);
+            if (id <= 0) id = await By("thetvdb", ids?["tvdb_id"]?.ToString());
+            return id > 0 ? id : -1;
+        }
+
+        /// <summary>null — 404. Інші помилки — виняток.</summary>
+        private static async Task<JToken> GetAsync(HttpClient client, string url, CancellationToken ct) {
+            using var res = await client.GetAsync(url, ct);
+            if (res.StatusCode == HttpStatusCode.NotFound) return null;
+            res.EnsureSuccessStatusCode();
+            // Без автоматичного перетворення дат: airstamp розбираємо самі в UTC.
+            using var reader = new JsonTextReader(new StringReader(await res.Content.ReadAsStringAsync(ct))) { DateParseHandling = DateParseHandling.None };
+            return JToken.ReadFrom(reader);
+        }
+
+        /// <summary>Відповідь /shows/{id}/episodes.</summary>
+        public static List<CalendarEpisode> Parse(JArray arr) {
+            var list = new List<CalendarEpisode>();
+            foreach (var j in arr.OfType<JObject>()) {
+                int s = j["season"]?.Value<int?>() ?? 0, e = j["number"]?.Value<int?>() ?? 0;
+                string date = j["airdate"]?.ToString();
+                if (s <= 0 || e <= 0 || string.IsNullOrEmpty(date)) continue;
+                var ep = new CalendarEpisode { S = s, E = e, Name = j["name"]?.ToString(), Date = date };
+                // Без airtime (стримінги) TVmaze ставить в airstamp умовний полудень — це не час виходу.
+                if (!string.IsNullOrEmpty(j["airtime"]?.ToString()) &&
+                    DateTimeOffset.TryParse(j["airstamp"]?.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var stamp))
+                    ep.AirUtc = stamp.UtcDateTime;
+                list.Add(ep);
+            }
+            return list;
         }
 
         private static List<CalendarEpisode> FromTmdb(MediaItem item) {
@@ -65,7 +129,7 @@ namespace KMM.Harvester.Core
 
             var list = fresh.GroupBy(x => (x.S, x.E)).Select(g => g.First()).ToList();
             // TMDb дає лише дві серії, тож попередні, які ще в межах вікна, не губимо.
-            if (!item.CalendarFromGetShows) {
+            if (item.TvMazeId <= 0) {
                 var have = new HashSet<(int, int)>(list.Select(x => (x.S, x.E)));
                 list.AddRange(old.Values.Where(o => !have.Contains((o.S, o.E)) && o.AirTime <= now));
             }

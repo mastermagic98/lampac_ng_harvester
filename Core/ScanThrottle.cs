@@ -28,6 +28,7 @@ namespace KMM.Harvester.Core
         /// <summary>Окремі паузи для API, яким можна частіше (TMDb, Brave), мс.</summary>
         [JsonProperty("api_interval_ms")] public Dictionary<string, int> ApiIntervalMs { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) {
             { "api.themoviedb.org", 250 },
+            { "api.tvmaze.com", 1000 }, // ліміт 20 запитів за 10 с, а пошук за IMDb — це два запити (перенаправлення)
             { "api.search.brave.com", 1100 },
             { "html.duckduckgo.com", 4000 },
             { "kinobazaua.com", 4000 }

@@ -40,10 +40,10 @@ namespace KMM.Harvester.Core
         public int NextSeasonNumber { get; set; }
         public DateTime? NextSeasonDate { get; set; }
 
-        // Календар серій (TvCalendar). CalendarFromGetShows=false — дати з TMDb.
+        // Календар серій (TvCalendar). TvMazeId: 0 — ще не шукали, -1 — на TVmaze немає, дати з TMDb.
         // У відповідь api/db не потрапляє: вкладка «Календар» має свій запит.
         [System.Text.Json.Serialization.JsonIgnore]
-        public bool CalendarFromGetShows { get; set; }
+        public int TvMazeId { get; set; }
         [System.Text.Json.Serialization.JsonIgnore]
         public List<CalendarEpisode> Calendar { get; set; }
         [System.Text.Json.Serialization.JsonIgnore]

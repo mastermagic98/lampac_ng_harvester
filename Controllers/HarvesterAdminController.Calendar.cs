@@ -7,7 +7,7 @@ using KMM.Harvester.SearchEngine;
 
 namespace KMM.Harvester.Controllers
 {
-    // Календар серій: вихід оригіналу (getshows.io / TMDb) і поява українською на сайтах.
+    // Календар серій: вихід оригіналу (TVmaze / TMDb) і поява українською на сайтах.
     public partial class HarvesterAdminController
     {
         [HttpGet("api/calendar")]
@@ -22,22 +22,40 @@ namespace KMM.Harvester.Controllers
                 return item.Calendar.Where(e => e.AirTime <= now.AddDays(90)).Select(e => {
                     DateTime? expected = !e.Ua && delay.HasValue ? e.AirTime.AddDays(delay.Value) : null;
                     return new {
-                        tmdbId = item.TmdbId, getshows = item.CalendarFromGetShows, title = item.TitleUa ?? item.OriginalTitle, sites,
-                        s = e.S, e = e.E, mark = e.Mark, date = e.Date,
+                        tmdbId = item.TmdbId, tvMazeId = item.TvMazeId, title = item.TitleUa ?? item.OriginalTitle, sites,
+                        s = e.S, e = e.E, name = e.Name, date = e.Date, airUtc = e.AirUtc,
                         sort = new DateTimeOffset(e.AirTime).ToUnixTimeMilliseconds(), aired = e.AirTime <= now,
                         awaiting = !e.Ua && e.AirTime <= now && e.AirTime >= now.AddDays(-TvCalendar.AwaitDays),
                         ua = e.Ua, uaAt = e.UaAt, expected = expected > now ? expected : null
                     };
                 });
             }).ToList();
-            return Json(new { rows, lastRun = HarvesterDB.Cache.Values.Max(x => x.CalendarCheckedAt) });
+            return Json(new { rows, status = CalendarStatusObject() });
         }
 
-        [HttpPost("api/calendar/run")]
-        public async Task<ActionResult> CalendarRun() {
+        [HttpGet("api/calendar/status")]
+        public ActionResult CalendarStatus() {
             if (!IsAuthorized()) return Unauthorized();
-            string error = await CalendarSync.RunAsync();
-            return Json(new { success = error == null, error });
+            return Json(CalendarStatusObject());
+        }
+
+        private static object CalendarStatusObject() => new {
+            isRunning = CalendarSync.IsRunning, done = CalendarSync.Done, total = CalendarSync.Total, error = CalendarSync.LastError,
+            lastRun = HarvesterDB.Cache.Values.Max(x => x.CalendarCheckedAt)
+        };
+
+        [HttpPost("api/calendar/run")]
+        public ActionResult CalendarRun() {
+            if (!IsAuthorized()) return Unauthorized();
+            if (!CalendarSync.IsRunning) Task.Run(() => CalendarSync.RunAsync(force: true));
+            return Json(new { success = true });
+        }
+
+        [HttpPost("api/calendar/stop")]
+        public ActionResult CalendarStop() {
+            if (!IsAuthorized()) return Unauthorized();
+            CalendarSync.Stop();
+            return Json(new { success = true });
         }
     }
 }
