@@ -41,7 +41,7 @@ namespace KMM.Harvester.Core
         public DateTime? NextSeasonDate { get; set; }
 
         // Календар серій (TvCalendar). TvMazeId: 0 — ще не шукали, -1 — на TVmaze немає, дати з TMDb.
-        // У відповідь api/db не потрапляє: вкладка «Календар» має свій запит.
+        // Потрібен, щоб дошукувати дубляж; у відповідь api/db не потрапляє.
         [System.Text.Json.Serialization.JsonIgnore]
         public int TvMazeId { get; set; }
         [System.Text.Json.Serialization.JsonIgnore]

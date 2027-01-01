@@ -46,7 +46,8 @@ namespace KMM.Harvester
                 if (path != null && (path.Contains("/lite/kmm_uakino/count") || path.Contains("/lite/kmm_uakino/next")
                     || path.StartsWith("/harvester/download", StringComparison.OrdinalIgnoreCase)
                     || path.StartsWith("/harvester/nightingale", StringComparison.OrdinalIgnoreCase)
-                    || path.StartsWith("/harvester/persons", StringComparison.OrdinalIgnoreCase))) {
+                    || path.StartsWith("/harvester/persons", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("/harvester/calendar", StringComparison.OrdinalIgnoreCase))) {
                     ev.requestInfo.IsAnonymousRequest = true;
                     return true;
                 }
@@ -100,9 +101,12 @@ namespace KMM.Harvester
             // Щоденне оновлення з kinobazaua.com (перший запуск — повний імпорт).
             if (!HarvesterScheduler.ExtraDailyJobs.Contains(KinobazaSync.DailyJob))
                 HarvesterScheduler.ExtraDailyJobs.Add(KinobazaSync.DailyJob);
-            // Щоденне оновлення дат серій з TVmaze.
+            // Дати серій серіалів бази з TVmaze: за ними планувальник дошукує дубляж.
             if (!HarvesterScheduler.ExtraDailyJobs.Contains(CalendarSync.DailyJob))
                 HarvesterScheduler.ExtraDailyJobs.Add(CalendarSync.DailyJob);
+            // Календар усіх серіалів і фільмів для плагіна Lampa.
+            if (!HarvesterScheduler.ExtraDailyJobs.Contains(ReleaseCalendar.BuildAsync))
+                HarvesterScheduler.ExtraDailyJobs.Add(ReleaseCalendar.BuildAsync);
 
             HarvesterScheduler.StartBackgroundWorker();
         }
