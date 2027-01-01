@@ -146,7 +146,7 @@ namespace KMM.Harvester.Core
             }
             person["biography"] = bio ?? "";
             if (extra != null)
-                foreach (string n in new[] { "height", "countries", "awards" }) person[n] = extra[n]?.DeepClone();
+                foreach (string n in new[] { "height", "countries", "awards", "prizes" }) person[n] = extra[n]?.DeepClone();
 
             var cast = Works(src["combined_credits"]?["cast"]);
             var crew = Works(src["combined_credits"]?["crew"]);

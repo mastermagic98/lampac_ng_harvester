@@ -18,6 +18,8 @@ namespace KMM.Harvester.Core
   var RECENT_SIZE = 20;
   var ICON = '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" stroke-width="2.4"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 
+  var TROPHY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M8 4.5h8v5a4 4 0 0 1-8 0Z"/><path d="M8 6.5H5.5A2.5 2.5 0 0 0 8.2 10M16 6.5h2.5a2.5 2.5 0 0 1-2.7 3.5"/><path d="M12 13.5v3.5M8.5 20.5h7l-.8-3.5H9.3Z"/></svg>';
+
   var ROWS = {
     ua: 'Є українською',
     movie: 'Фільми',
@@ -148,9 +150,14 @@ namespace KMM.Harvester.Core
 
   function personCards(list) {
     return list.map(function (source) {
-      var person = {};
-      for (var key in source) person[key] = source[key];
-      if (!person.profile_path) person.img = './img/actor.svg';
+      // Без id і name: сторонні плагіни бачать картку з name, вважають її серіалом із тим самим id
+      // і малюють на фото актора номер сезону й серії.
+      var person = {
+        title: source.name,
+        media_type: 'person',
+        profile_path: source.profile_path,
+        img: source.profile_path ? '' : './img/actor.svg'
+      };
       person.params = {
         module: Lampa.Maker.module('Card').only('Card', 'Callback'),
         emit: {
@@ -352,12 +359,82 @@ namespace KMM.Harvester.Core
 
     var buttons = html.find('.kmm-person__buttons');
     var bio = person.biography || person.biography_en;
-    var awards = person.awards || [];
+    var awards = person.prizes ? [] : person.awards || [];
     html.find('.kmm-person__bio').text(bio || 'Біографії поки немає.');
     if (bio || awards.length) {
       buttons.append(button(!awards.length ? 'Біографія' : bio ? 'Біографія й нагороди' : 'Нагороди', '', function () { openAbout(person, awards); }));
     }
     buttons.append(button('Інший актор', ICON, function () { openSearch(); }));
+    return html;
+  }
+
+  function trophy(src) {
+    var el = $('<div class="kmm-prize__statue">' + TROPHY + '</div>');
+    if (src) {
+      var img = new Image();
+      img.onload = function () { el.empty().append(img); };
+      img.src = src;
+    }
+    return el;
+  }
+
+  function prizeModal(title, body) {
+    Lampa.Modal.open({
+      title: esc(title),
+      size: 'large',
+      html: body,
+      onBack: function () {
+        Lampa.Modal.close();
+        Lampa.Controller.toggle('content');
+      }
+    });
+  }
+
+  // Записи премії за роками: спершу перемоги, потім номінації.
+  function openPrize(prize) {
+    var body = $('<div class="kmm-prizes"></div>');
+    var last = '';
+    prize.entries.forEach(function (entry) {
+      var group = (entry.year ? entry.year + ' · ' : '') + (entry.win ? 'Перемоги' : 'Номінації');
+      if (group !== last) {
+        body.append('<div class="kmm-prizes__group' + (entry.win ? ' kmm-prizes__group--win' : '') + '">' + esc(group) + '</div>');
+        last = group;
+      }
+      var el = $('<div class="kmm-prizes__entry selector"><div class="kmm-prizes__poster"></div><div><div class="kmm-prizes__title">' + esc(entry.title) + '</div><div class="kmm-prizes__category">' + esc(entry.category) + '</div></div></div>');
+      if (entry.poster_path) $('<img>').attr('src', Lampa.TMDB.image('t/p/w92' + entry.poster_path)).appendTo(el.find('.kmm-prizes__poster'));
+      el.on('hover:enter', function () {
+        if (!entry.id) return;
+        Lampa.Modal.close();
+        Lampa.Controller.toggle('content');
+        var card = { id: entry.id, title: entry.title, poster_path: entry.poster_path, source: 'tmdb' };
+        if (entry.tv) card.name = card.original_name = entry.title;
+        Lampa.Router.call('full', card);
+      });
+      body.append(el);
+    });
+    prizeModal(prize.name + (prize.years ? ' · ' + prize.years : ''), body);
+  }
+
+  function openOther(list) {
+    var body = $('<div class="kmm-prizes"></div>');
+    list.forEach(function (item) {
+      body.append('<div class="kmm-prizes__entry selector"><div><div class="kmm-prizes__title">' + esc(item.name) + '</div><div class="kmm-prizes__category">' + esc([item.category, item.years].filter(function (x) { return !!x; }).join(' · ')) + '</div></div></div>');
+    });
+    prizeModal('Інші відзнаки', body);
+  }
+
+  function prizesBlock(prizes) {
+    var html = $('<div class="kmm-persons__all"><div class="kmm-persons__subtitle">Нагороди' + (prizes.summary ? '<span>' + esc(prizes.summary) + '</span>' : '') + '</div><div class="kmm-prize__row"></div></div>');
+    var row = html.find('.kmm-prize__row');
+    function tile(name, years, score, image, call) {
+      var el = $('<div class="kmm-prize selector"><div><div class="kmm-prize__name">' + esc(name) + '</div><div class="kmm-prize__years">' + esc(years) + '</div><div class="kmm-prize__score">' + esc(score) + '</div></div></div>');
+      el.prepend(trophy(image)).on('hover:enter', call);
+      row.append(el);
+    }
+    prizes.list.forEach(function (prize) {
+      tile(prize.name, prize.years, prize.score, prize.image, function () { openPrize(prize); });
+    });
+    if (prizes.other.length) tile('Інші відзнаки', 'за даними Wikidata', String(prizes.other.length), '', function () { openOther(prizes.other); });
     return html;
   }
 
@@ -371,6 +448,7 @@ namespace KMM.Harvester.Core
         load(net, 'info?id=' + encodeURIComponent(object.id), function (json) {
           remember(json.person);
           var lines = [block(header(json.person))];
+          if (json.person.prizes) lines.push(block(prizesBlock(json.person.prizes)));
           lines = lines.concat(workLines(json, ''));
           if (json.partners.length) lines.push(line('Часто працює з', personCards(json.partners)));
           self.build(lines);
@@ -392,6 +470,17 @@ namespace KMM.Harvester.Core
       '.kmm-persons__field input::placeholder{color:rgba(255,255,255,.6)}' +
       '.kmm-persons__field input[readonly]{pointer-events:none}' +
       '.kmm-persons__subtitle{font-size:1.6em;margin-bottom:.7em}' +
+      '.kmm-persons__subtitle span{font-size:.75em;opacity:.65;margin-left:1em}' +
+      '.kmm-prize__row{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
+      '.kmm-prize{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;width:17em;padding:.8em 1em;margin:0 1em 1em 0;border-radius:1em;background:rgba(255,255,255,.08);box-sizing:border-box}' +
+      '.kmm-prize.focus,.kmm-prizes__entry.focus{background:#fff;color:#000}' +
+      '.kmm-prize__statue{width:3.2em;height:4.6em;-webkit-flex-shrink:0;flex-shrink:0;margin-right:1em;display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;-webkit-box-pack:center;-webkit-justify-content:center;justify-content:center}' +
+      '.kmm-prize__statue img{max-width:100%;max-height:100%}.kmm-prize__statue svg{width:2.6em;height:2.6em;color:#d9a520}' +
+      '.kmm-prize__name{font-size:1.2em;font-weight:600;line-height:1.2}.kmm-prize__years{opacity:.65;margin:.2em 0}.kmm-prize__score{font-size:1.1em}' +
+      '.kmm-prizes__group{font-size:1.2em;opacity:.7;margin:1em 0 .5em}.kmm-prizes__group--win{opacity:1;color:#d9a520}' +
+      '.kmm-prizes__entry{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;padding:.6em .8em;border-radius:.7em}' +
+      '.kmm-prizes__poster{width:3em;height:4.5em;-webkit-flex-shrink:0;flex-shrink:0;margin-right:1em;border-radius:.3em;overflow:hidden;background:rgba(127,127,127,.3)}.kmm-prizes__poster img{width:100%;height:100%;object-fit:cover}' +
+      '.kmm-prizes__title{font-size:1.3em;line-height:1.3}.kmm-prizes__category{font-size:1.1em;line-height:1.3;opacity:.7}' +
       '.kmm-persons__filters{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
       '.kmm-persons__filter{font-size:1.2em;padding:.5em 1.1em;margin:0 .6em .5em 0;border-radius:2em;background:rgba(255,255,255,.1)}' +
       '.kmm-persons__filter--active{background:rgba(255,255,255,.3)}.kmm-persons__filter.focus{background:#fff;color:#000}' +
