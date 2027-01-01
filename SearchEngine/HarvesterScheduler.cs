@@ -95,7 +95,9 @@ namespace KMM.Harvester.SearchEngine
                 if (!force && DateTime.Now - _lastCsvSave < CsvSaveEvery) return;
                 try {
                     string tmp = CsvBaseFilePath + ".tmp";
-                    File.WriteAllText(tmp, JsonConvert.SerializeObject(_csvBase));
+                    using (var sw = new StreamWriter(tmp))
+                    using (var jw = new JsonTextWriter(sw))
+                        JsonSerializer.CreateDefault().Serialize(jw, _csvBase);
                     File.Move(tmp, CsvBaseFilePath, true);
                     _csvDirty = false;
                     _lastCsvSave = DateTime.Now;
