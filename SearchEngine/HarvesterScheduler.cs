@@ -376,7 +376,13 @@ namespace KMM.Harvester.SearchEngine
                     itemsToUpdate = itemsToUpdate.Take(maxItems).ToList();
                 }
 
-                if (itemsToUpdate.Count == 0) {
+                // Оригінал серії вже вийшов, а українською її ще не було: дубляж зазвичай запізнюється,
+                // тому такі серіали перевіряємо повторно, не чекаючи на наступну серію.
+                var utcNow = DateTime.UtcNow;
+                var awaitingDub = HarvesterDB.Cache.Values.Where(x => x.Type == "TV" && TvCalendar.NeedsDubCheck(x, utcNow))
+                    .OrderBy(x => x.DubCheckedAt ?? DateTime.MinValue).Take(maxItems).ToList();
+
+                if (itemsToUpdate.Count == 0 && awaitingDub.Count == 0) {
                     AppLogger.Log("[Scheduler] ℹ️ Немає контенту, що потребує оновлення.");
                     return;
                 }
@@ -423,12 +429,16 @@ namespace KMM.Harvester.SearchEngine
                                     if (finalItem != null) {
                                         finalItem.ParsedMaxSeason = lastS;
                                         finalItem.ParsedMaxEpisode = lastE;
+                                        // До повернення старих даних: чи віддав хоч один сайт свіжий список серій (інакше відсутність нової нічого не означає).
+                                        bool answered = UaEpisodes.HasPlaylist(finalItem);
                                         foreach (var eb in existingBalancers) {
                                             if (!finalItem.Balancers.ContainsKey(eb.Key) || finalItem.Balancers[eb.Key] == "NOT_FOUND") {
                                                 finalItem.Balancers[eb.Key] = eb.Value;
                                             }
                                         }
                                         finalItem.UpdatedAt = DateTime.Now;
+                                        finalItem.DubCheckedAt = DateTime.UtcNow;
+                                        TvCalendar.SyncUa(finalItem, searched: answered, DateTime.UtcNow);
                                         HarvesterDB.SaveToFile();
                                     }
 
@@ -470,6 +480,29 @@ namespace KMM.Harvester.SearchEngine
                 }
 
                 if (dirty > 0) HarvesterDB.SaveToFile();
+
+                if (awaitingDub.Count > 0) AppLogger.Log($"[Scheduler] 🎙️ Чекаємо на дубляж: перевіряємо {awaitingDub.Count} серіалів...");
+                foreach (var item in awaitingDub) {
+                    if (_schedulerCts.Token.IsCancellationRequested) break;
+                    try {
+                        // Міг оновитись щойно, у циклі вище.
+                        if (!TvCalendar.NeedsDubCheck(item, DateTime.UtcNow)) continue;
+                        var appeared = await CalendarSync.CheckDubAsync(item);
+                        HarvesterDB.SaveToFile();
+                        if (appeared.Count > 0) {
+                            string eps = string.Join(", ", appeared.Select(x => $"S{x.S}E{x.E}"));
+                            AppLogger.Log($"[Scheduler] 🇺🇦 '{item.TitleUa}': з'явилось українською {eps}.");
+                            LastSchedulerUpdatedCount++;
+                            LastSchedulerUpdatedItems.Add($"{item.TitleUa} (українською {eps})");
+                        }
+                        await ScanJobs.PaceAsync(_schedulerCts.Token);
+                    }
+                    catch (OperationCanceledException) when (_schedulerCts.Token.IsCancellationRequested) { break; }
+                    catch (Exception ex) {
+                        LastSchedulerErrors++;
+                        LastSchedulerErrorDetails.Add($"[ID: {item.TmdbId}] {ex.Message}");
+                    }
+                }
 
                 if (!_schedulerCts.Token.IsCancellationRequested) {
                     AppLogger.Log($"[Scheduler] 🏁 Перевірку всіх незавершених серіалів та фільмів завершено.");
