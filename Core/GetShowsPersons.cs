@@ -11,7 +11,8 @@ using Newtonsoft.Json.Linq;
 namespace KMM.Harvester.Core
 {
     /// <summary>
-    /// Читає сторінки людей з getshows.io. API сайт не має, але в сторінках є розмітка schema.org (JSON-LD),
+    /// Читає сторінки людей з getshows.io. API сайту (/developers) дає про людей лише пошук
+    /// і потребує особистого ключа; біографії, нагород і популярних там немає. У сторінках є розмітка schema.org (JSON-LD),
     /// а id людей збігаються з TMDB. robots.txt просить паузу 1 с між запитами: запити йдуть по одному.
     /// </summary>
     public static class GetShowsPersons
