@@ -157,7 +157,7 @@ namespace KMM.Harvester.Core
             return list;
         }
 
-        /// <summary>Сторінка людини: description, height, countries, awards, partners. null — розмітки немає.</summary>
+        /// <summary>Сторінка людини: description, height, countries, awards (список рядків), prizes (вкладка «Нагороди»), partners. null — розмітки немає.</summary>
         public static JObject Person(string html)
         {
             var ld = Ld(html).FirstOrDefault(x => (string)x["@type"] == "Person");
@@ -177,9 +177,70 @@ namespace KMM.Harvester.Core
                 ["height"] = ld["height"]?["value"],
                 ["countries"] = new JArray(Many(ld["nationality"]).Select(x => (string)x["name"]).Where(x => x != null)),
                 ["awards"] = new JArray(Many(ld["award"]).Select(x => (string)x)),
+                ["prizes"] = Prizes(html),
                 ["partners"] = partners
             };
         }
+
+        static readonly Regex PrizePanel = new Regex(@"<section\s[^>]*id=""award-panel-[^>]*>(.*?)</section>", RegexOptions.Singleline | RegexOptions.Compiled);
+        // Усередині панелі по черзі йдуть рік, група («Перемоги» / «Номінації») і самі записи.
+        static readonly Regex PrizeToken = new Regex(@"<h4 class=""ta-year""[^>]*>(?<year>.*?)</h4>|<li class=""(?<cls>ta-entry[^""]*)""[^>]*>(?<entry>.*?)</li>", RegexOptions.Singleline | RegexOptions.Compiled);
+        static readonly Regex OtherPrize = new Regex(@"<li class=""pp-award""[^>]*>(.*?)</li>", RegexOptions.Singleline | RegexOptions.Compiled);
+        static readonly Regex WorkLink = new Regex(@"getshows\.io/(films|series)/(\d+)""", RegexOptions.Compiled);
+
+        /// <summary>Вкладка «Нагороди»: summary, list (премії із записами) і other («Інші відзнаки»). null — нагород немає.</summary>
+        static JObject Prizes(string html)
+        {
+            var list = new JArray();
+            foreach (Match panel in PrizePanel.Matches(html))
+            {
+                string body = panel.Groups[1].Value;
+                string label = ByClass(body, "ta-label");
+                string name = Text(Regex.Match(body, "<em>(.*?)</em>", RegexOptions.Singleline).Groups[1].Value);
+                string years = label.StartsWith(name) ? label.Substring(name.Length).Trim(' ', '·') : "";
+                string year = years.Contains('–') ? "" : years; // одна церемонія: окремого заголовка року немає
+                var entries = new JArray();
+                foreach (Match t in PrizeToken.Matches(body))
+                {
+                    if (t.Groups["year"].Success) { year = Text(t.Groups["year"].Value); continue; }
+                    string e = t.Groups["entry"].Value;
+                    string title = ByClass(e, "ta-work__title"), category = ByClass(e, "ta-work__category");
+                    var entry = new JObject
+                    {
+                        ["year"] = year,
+                        ["win"] = !t.Groups["cls"].Value.Contains("nominee"),
+                        ["title"] = title == "" && category == "" ? Text(e) : title,
+                        ["category"] = category
+                    };
+                    var work = WorkLink.Match(e);
+                    if (work.Success) { entry["tv"] = work.Groups[1].Value == "series"; entry["id"] = long.Parse(work.Groups[2].Value); }
+                    var poster = TmdbImage.Match(e);
+                    if (poster.Success) entry["poster_path"] = poster.Groups[1].Value;
+                    entries.Add(entry);
+                }
+                if (name == "" || entries.Count == 0) continue;
+                list.Add(new JObject
+                {
+                    ["name"] = name,
+                    ["years"] = years,
+                    ["score"] = ByClass(body, "ta-key", "div"),
+                    ["image"] = Regex.Match(body, @"class=""ta-head__statue""[^>]*src=""(https://getshows\.io/[^""]+)""").Groups[1].Value,
+                    ["entries"] = entries
+                });
+            }
+
+            var other = new JArray(OtherPrize.Matches(html).Select(m => m.Groups[1].Value).Select(x => new JObject
+            {
+                ["name"] = ByClass(x, "pp-award__name"), ["category"] = ByClass(x, "pp-award__cat"), ["years"] = ByClass(x, "pp-award__years")
+            }).Where(x => (string)x["name"] != ""));
+
+            if (list.Count == 0 && other.Count == 0) return null;
+            return new JObject { ["summary"] = ByClass(html, "ta-summary"), ["list"] = list, ["other"] = other };
+        }
+
+        /// <summary>Текст першого елемента, у якого клас починається з cls.</summary>
+        static string ByClass(string html, string cls, string tag = @"\w+") =>
+            Text(Regex.Match(html, $@"<({tag})\s[^>]*?class=""{cls}[""\s][^>]*>(.*?)</\1>", RegexOptions.Singleline).Groups[2].Value);
 
         // schema.org дозволяє і одне значення, і масив.
         static IEnumerable<JToken> Many(JToken t) => t == null || t.Type == JTokenType.Null ? Enumerable.Empty<JToken>() : t is JArray a ? a : new[] { t };
