@@ -21,12 +21,12 @@ namespace KMM.Harvester.SearchEngine
             try {
                 using var client = ScanHttp.CreateClient(TimeSpan.FromSeconds(40));
                 client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "KMM.Harvester/1.0");
-                var rows = (await GetShows.FetchAsync(client, -2, 2, ct)).ToLookup(x => x.TmdbId);
+                var rows = (await GetShowsCalendar.FetchAsync(client, -2, 2, ct)).ToLookup(x => x.TmdbId);
 
                 var now = DateTime.UtcNow;
                 int matched = 0;
                 foreach (var item in HarvesterDB.Cache.Values.Where(x => x.Type == "TV")) {
-                    TvCalendar.Refresh(item, rows.Contains(item.TmdbId) ? GetShows.ToEpisodes(rows[item.TmdbId], item) : null, now);
+                    TvCalendar.Refresh(item, rows.Contains(item.TmdbId) ? GetShowsCalendar.ToEpisodes(rows[item.TmdbId], item) : null, now);
                     if (item.CalendarFromGetShows) matched++;
                 }
                 HarvesterDB.SaveToFile();

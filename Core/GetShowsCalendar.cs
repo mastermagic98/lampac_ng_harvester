@@ -14,7 +14,7 @@ namespace KMM.Harvester.Core
     /// (robots.txt її дозволяє): одна сторінка на місяць, id серіалів — це id TMDb.
     /// Дати — вихід оригіналу за країною виробництва; дат дубляжу там немає.
     /// </summary>
-    public static class GetShows
+    public static class GetShowsCalendar
     {
         public const string Site = "https://getshows.io";
 
