@@ -12,13 +12,6 @@ namespace KMM.Harvester.SearchEngine
     public static class CalendarSync
     {
         private static readonly SemaphoreSlim _lock = new SemaphoreSlim(1, 1);
-        private static CancellationTokenSource _cts;
-        public static bool IsRunning => _lock.CurrentCount == 0;
-        public static int Done { get; private set; }
-        public static int Total { get; private set; }
-        public static string LastError { get; private set; }
-
-        public static Task DailyJob(CancellationToken ct) => RunAsync(false, ct);
 
         /// <summary>Серіали, що виходять, нещодавно завершились або вже мають серії в календарі.</summary>
         private static bool IsRelevant(MediaItem x, DateTime now) {
@@ -35,45 +28,38 @@ namespace KMM.Harvester.SearchEngine
             return now - x.CalendarCheckedAt.Value >= (active ? TimeSpan.FromHours(20) : TimeSpan.FromDays(7));
         }
 
-        /// <summary>force — усі серіали, що виходять, а не лише ті, яким пора. Слот ScanJobs не займає: сайти з відео не зачіпає.</summary>
-        public static async Task RunAsync(bool force, CancellationToken outer = default) {
-            if (!await _lock.WaitAsync(0, outer)) return;
+        /// <summary>Щоденна задача. Слот ScanJobs не займає: сайти з відео не зачіпає.</summary>
+        public static async Task DailyJob(CancellationToken ct) {
+            if (!await _lock.WaitAsync(0, ct)) return;
             ScanContext.MarkBackground();
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
-            _cts = cts;
-            LastError = null; Done = 0; Total = 0;
-            int failed = 0, missing = 0;
+            int done = 0, failed = 0, missing = 0;
             try {
                 var now = DateTime.UtcNow;
-                var items = HarvesterDB.Cache.Values.Where(x => IsRelevant(x, now) && (force || IsDue(x, now)))
+                var items = HarvesterDB.Cache.Values.Where(x => IsRelevant(x, now) && IsDue(x, now))
                     .OrderBy(x => x.CalendarCheckedAt ?? DateTime.MinValue).ToList();
-                Total = items.Count;
                 if (items.Count == 0) return;
                 AppLogger.Log($"[Календар] ⏳ Дати серій з TVmaze: {items.Count} серіалів.");
 
                 using var client = ScanHttp.CreateClient();
                 client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "KMM.Harvester/1.0");
                 foreach (var item in items) {
-                    cts.Token.ThrowIfCancellationRequested();
+                    ct.ThrowIfCancellationRequested();
                     try {
-                        await TvCalendar.RefreshAsync(client, item, cts.Token);
+                        await TvCalendar.RefreshAsync(client, item, ct);
                         if (item.TvMazeId < 0) missing++;
                     }
-                    catch (HostCooldownException ex) { LastError = ex.Message; AppLogger.Log($"[Календар] 🐢 {ex.Message}. Решту оновимо пізніше."); break; }
-                    catch (Exception ex) when (!cts.Token.IsCancellationRequested) { failed++; LastError = $"{item.TitleUa}: {ex.Message}"; }
-                    if (++Done % 50 == 0) HarvesterDB.SaveToFile();
+                    catch (HostCooldownException ex) { AppLogger.Log($"[Календар] 🐢 {ex.Message}. Решту оновимо пізніше."); break; }
+                    catch (Exception ex) when (!ct.IsCancellationRequested) { failed++; AppLogger.Log($"[Календар] ⚠️ {item.TitleUa}: {ex.Message}"); }
+                    if (++done % 50 == 0) HarvesterDB.SaveToFile();
                 }
-                AppLogger.Log($"[Календар] ✅ Оновлено: {Done - failed} з {Total}, немає на TVmaze: {missing}, з помилкою: {failed}.");
+                AppLogger.Log($"[Календар] ✅ Оновлено: {done - failed} з {items.Count}, немає на TVmaze: {missing}, з помилкою: {failed}.");
             }
             catch (OperationCanceledException) { AppLogger.Log("[Календар] 🛑 Оновлення зупинено."); }
             finally {
-                if (Done > 0) HarvesterDB.SaveToFile();
-                _cts = null;
+                if (done > 0) HarvesterDB.SaveToFile();
                 _lock.Release();
             }
         }
-
-        public static void Stop() { try { _cts?.Cancel(); } catch (ObjectDisposedException) { } }
 
         /// <summary>
         /// Ще раз опитує балансери, в яких серіал уже є, і позначає серії, що з'явились українською.

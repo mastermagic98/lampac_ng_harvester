@@ -177,14 +177,5 @@ namespace KMM.Harvester.Core
             if (item.DubCheckedAt.HasValue && now - item.DubCheckedAt.Value < (recent ? TimeSpan.FromHours(20) : TimeSpan.FromHours(68))) return false;
             return UaEpisodes.HasPlaylist(item);
         }
-
-        /// <summary>Типова затримка дубляжу цього серіалу в днях (медіана). null — спостережень менше двох.</summary>
-        public static double? DubDelayDays(MediaItem item) {
-            var lags = (item.Calendar ?? new List<CalendarEpisode>()).Where(x => x.UaAt.HasValue)
-                .Select(x => Math.Max(0, (x.UaAt.Value - x.AirTime).TotalDays)).OrderBy(x => x).ToList();
-            if (lags.Count < 2) return null;
-            int m = lags.Count / 2;
-            return lags.Count % 2 == 1 ? lags[m] : (lags[m - 1] + lags[m]) / 2;
-        }
     }
 }

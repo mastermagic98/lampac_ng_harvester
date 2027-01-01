@@ -584,9 +584,6 @@ namespace KMM.Harvester.Controllers
                                 <button class="tab" :class="{active: activeTab === 'db'}" @click="changeTab('db')">
                                     <i class="fa-solid fa-database"></i> База Даних
                                 </button>
-                                <button class="tab" :class="{active: activeTab === 'calendar'}" @click="changeTab('calendar')">
-                                    <i class="fa-solid fa-calendar-days"></i> Календар
-                                </button>
                                 <button class="tab" :class="{active: activeTab === 'kinobaza'}" @click="changeTab('kinobaza')">
                                     <i class="fa-solid fa-film"></i> Кінобаза (CSV)
                                 </button>
@@ -996,42 +993,6 @@ namespace KMM.Harvester.Controllers
                                 <div v-if="filteredLogs.length === 0" class="log-info">Логи порожні або не відповідають фільтру...</div>
                                 <div v-for="(log, idx) in filteredLogs" :key="idx" :class="{'log-ok': log.includes('+') || log.includes('✅') || log.includes('🏁'), 'log-err': log.includes('❌') || log.includes('ПОМИЛКА') || log.includes('🛑') || log.includes('🔴'), 'log-warn': log.includes('🔍') || log.includes('⏱') || log.includes('⚠️') || log.includes('⏳')}"><span v-html="formatLog(log)"></span></div>
                             </div>
-                        </div>
-
-                        <div class="panel" :class="{active: activeTab === 'calendar'}">
-                            <div class="settings-group">
-                                <h3><i class="fa-solid fa-calendar-days" style="margin-right:8px;"></i> Календар серій</h3>
-                                <p style="color:var(--text-muted); font-size:var(--text-sm); margin-bottom:15px;">Дата виходу оригіналу — з <a href="https://www.tvmaze.com" target="_blank" rel="noopener" style="color:var(--accent);">TVmaze</a> (CC BY-SA), а якщо серіалу там немає — з TMDb. Дат дубляжу там немає, тому «українською» — це коли harvester сам побачив серію на сайтах; точність — близько доби.</p>
-                                <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-                                    <div class="filter-chips">
-                                        <span v-for="f in calFilters" :key="f.id" class="chip" :class="{active: calFilter === f.id}" @click="calFilter = f.id; calLimit = 100"><i :class="f.icon"></i> {{ f.label }} · {{ calCounts[f.id] }}</span>
-                                    </div>
-                                    <input type="text" v-model="calSearch" class="filter-input" placeholder="Назва серіалу" style="width:200px; padding-left:12px;">
-                                    <button v-if="!calStatus.isRunning" class="btn btn-success" @click="runCalendar"><i class="fa-solid fa-rotate"></i> Оновити дати</button>
-                                    <button v-else class="btn btn-danger" @click="stopCalendar"><i class="fa-solid fa-stop"></i> Стоп ({{ calStatus.done || 0 }}/{{ calStatus.total || 0 }})</button>
-                                    <span class="tv-dim" style="font-size:12px;">Оновлено: {{ calStatus.lastRun ? new Date(calStatus.lastRun).toLocaleString('uk-UA') : 'ще ні' }}</span>
-                                </div>
-                                <p v-if="calStatus.error" class="text-warn" style="font-size:12px; margin-top:10px;">{{ calStatus.error }}</p>
-                            </div>
-                            <table v-if="calFiltered.length">
-                                <thead><tr><th style="width:170px;">Оригінал</th><th>Серіал</th><th>Серія</th><th style="width:260px;">Українською</th></tr></thead>
-                                <tbody>
-                                    <tr v-for="r in calFiltered.slice(0, calLimit)" :key="r.tmdbId + '_' + r.s + '_' + r.e">
-                                        <td>{{ calAir(r) }}</td>
-                                        <td><a :href="r.tvMazeId > 0 ? 'https://www.tvmaze.com/shows/' + r.tvMazeId : 'https://www.themoviedb.org/tv/' + r.tmdbId" target="_blank" rel="noopener" style="color:var(--text); text-decoration:none; font-weight:600;">{{ r.title }}</a></td>
-                                        <td><span class="tv-chip">S{{ r.s }}E{{ r.e }}</span> <span class="tv-dim">{{ r.name }}</span></td>
-                                        <td>
-                                            <span v-if="r.ua" class="status-item state-green"><i class="fa-solid fa-check"></i>{{ r.uaAt ? 'з ' + calDate(r.uaAt) : 'є' }}</span>
-                                            <span v-else-if="r.sites === 'none'" class="status-item state-gray">серіалу немає на сайтах</span>
-                                            <span v-else-if="r.sites === 'link'" class="status-item state-gray" title="Балансер віддає лише посилання на плеєр, без списку серій">список серій невідомий</span>
-                                            <span v-else-if="r.aired" class="status-item state-yellow"><i class="fa-regular fa-clock"></i>ще немає</span>
-                                            <span v-if="r.expected" class="tv-dim" style="font-size:12px;" title="За звичною затримкою дубляжу цього серіалу">орієнтовно {{ calDate(r.expected) }}</span>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                            <p v-else style="color:var(--text-muted); font-size:var(--text-sm);">{{ calRows.length ? 'За цим фільтром серій немає.' : 'Календар порожній. Натисніть «Оновити дати» або зачекайте на щоденне оновлення.' }}</p>
-                            <button v-if="calFiltered.length > calLimit" class="btn" style="margin-top:12px;" @click="calLimit += 100">Показати ще ({{ calFiltered.length - calLimit }})</button>
                         </div>
 
                         <div class="panel" :class="{active: activeTab === 'finder'}">
@@ -1831,16 +1792,6 @@ namespace KMM.Harvester.Controllers
                         el: '#app',
                         data: {
                             activeTab: 'db',
-                            calRows: [],
-                            calStatus: {},
-                            calFilter: 'wait',
-                            calSearch: '',
-                            calLimit: 100,
-                            calFilters: [
-                                { id: 'wait', label: 'Чекають на дубляж', icon: 'fa-regular fa-clock' },
-                                { id: 'soon', label: 'Скоро виходять', icon: 'fa-regular fa-calendar' },
-                                { id: 'ua', label: 'Вже українською', icon: 'fa-solid fa-check' }
-                            ],
                             finderStats: null,
                             finderResults: [],
                             finderSettings: null,
@@ -1906,12 +1857,6 @@ namespace KMM.Harvester.Controllers
                             customTesting: false
                         },
                         computed: {
-                            calFound() { let q = this.calSearch.trim().toLowerCase(); return q ? this.calRows.filter(r => (r.title || '').toLowerCase().includes(q)) : this.calRows; },
-                            calCounts() { let c = {}; for (let f of this.calFilters) c[f.id] = this.calFound.filter(r => this.calMatch(r, f.id)).length; return c; },
-                            calFiltered() {
-                                let dir = this.calFilter === 'soon' ? 1 : -1;
-                                return this.calFound.filter(r => this.calMatch(r, this.calFilter)).sort((a, b) => dir * (a.sort - b.sort) || a.e - b.e);
-                            },
                             customSitesList() {
                                 return (this.customSitesText || '').split(/[\n,]+/).map(x => x.trim()).filter(x => x);
                             },
@@ -2141,36 +2086,10 @@ namespace KMM.Harvester.Controllers
                                 if (tab === 'kinobaza') { this.loadDb().then(() => { this.loadQueue(); this.loadSchedulerStats(); this.loadKbStats(); }); this.autoRefreshTimer = setInterval(() => { this.loadQueue(); this.loadSchedulerStats(); this.loadKbStats(); }, 3000); }
                                 if (tab === 'settings') { this.loadSettings(); this.loadTestTitles(); }
                                 if (tab === 'logs') { this.loadLogs(); this.autoRefreshTimer = setInterval(this.loadLogs, 2500); }
-                                if (tab === 'calendar') { this.loadCalendar(); this.autoRefreshTimer = setInterval(this.loadCalendarStatus, 3000); }
                                 if (tab === 'scheduler') { this.loadSchedulerStats(); this.autoRefreshTimer = setInterval(this.loadSchedulerStats, 2000); }
                                 if (tab === 'finder') { this.loadFinder(); this.loadFinderSettings(); this.autoRefreshTimer = setInterval(() => { this.loadFinderStatus(); if (this.finderStats && this.finderStats.isRunning) this.loadFinderResults(); }, 3000); }
                             },
                             tvSummary(item) { return tvSummary(item); },
-                            async loadCalendar() {
-                                try {
-                                    let res = await fetch('/harvester/api/calendar'); if (!res.ok) return;
-                                    let d = await res.json(); this.calRows = d.rows || []; this.calStatus = d.status || {};
-                                } catch (e) {}
-                            },
-                            async loadCalendarStatus() {
-                                try {
-                                    let res = await fetch('/harvester/api/calendar/status'); if (!res.ok) return;
-                                    let was = this.calStatus.isRunning; this.calStatus = await res.json();
-                                    if (was && !this.calStatus.isRunning) this.loadCalendar();
-                                } catch (e) {}
-                            },
-                            async runCalendar() {
-                                await fetch('/harvester/api/calendar/run', { method: 'POST' });
-                                this.$set(this.calStatus, 'isRunning', true);
-                            },
-                            async stopCalendar() { await fetch('/harvester/api/calendar/stop', { method: 'POST' }); },
-                            // Без точного часу показуємо дату як є, щоб часовий пояс не зсунув її на день.
-                            calAir(r) {
-                                if (!r.airUtc) return r.date.split('-').reverse().join('.');
-                                return new Date(r.airUtc).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-                            },
-                            calMatch(r, f) { return f === 'wait' ? !!r.awaiting && r.sites === 'playlist' : f === 'soon' ? !r.aired : !!r.ua; },
-                            calDate(d) { return new Date(d).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric' }); },
                             matchKind(item) {
                                 let k = this.dbFilterKind;
                                 if (!k) return true;
@@ -2546,7 +2465,6 @@ namespace KMM.Harvester.Controllers
         [HttpGet("")]
         [HttpGet("db")]
         [HttpGet("kinobaza")]
-        [HttpGet("calendar")]
         [HttpGet("settings")]
         [HttpGet("logs")]
         [HttpGet("scheduler")]
