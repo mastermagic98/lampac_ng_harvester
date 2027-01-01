@@ -25,6 +25,12 @@ namespace KMM.Harvester.Core
     crew: 'За кадром',
     show: 'Телешоу'
   };
+  // Рядки, які головний екран довантажує під час прокручування.
+  var NEXT = [
+    { title: 'Українські актори й режисери', path: 'popular?ua=1&page=1' },
+    { title: 'Ще популярні', path: 'popular?page=2' },
+    { title: 'Ще українські', path: 'popular?ua=1&page=2' }
+  ];
   var JOBS = {
     Acting: ['Актор', 'Акторка'],
     Directing: ['Режисер', 'Режисерка'],
@@ -155,7 +161,7 @@ namespace KMM.Harvester.Core
   // Пункт меню «Особи»
   function Home(object) {
     var net = new Lampa.Reguest();
-    var page = 1;
+    var next = 0;
     var comp = Lampa.Maker.make('Main', object);
     comp.use({
       onCreate: function () {
@@ -172,10 +178,10 @@ namespace KMM.Harvester.Core
       },
       onNext: function (resolve, reject) {
         var self = this;
-        if (page >= 5) return reject.call(self);
-        page++;
-        load(net, 'popular?page=' + page, function (json) {
-          if (json.results.length) resolve.call(self, [line('Ще популярні', personCards(json.results))]);
+        var part = NEXT[next++];
+        if (!part) return reject.call(self);
+        load(net, part.path, function (json) {
+          if (json.results.length) resolve.call(self, [line(part.title, personCards(json.results))]);
           else reject.call(self);
         }, function () { reject.call(self); });
       },
@@ -206,8 +212,24 @@ namespace KMM.Harvester.Core
     return comp;
   }
 
+  function openAbout(person, awards) {
+    var parts = [];
+    if (person.biography) parts.push(esc(person.biography));
+    if (person.biography_en) parts.push('<b>Біографія англійською</b><br>' + esc(person.biography_en));
+    if (awards.length) parts.push('<b>Нагороди (' + awards.length + ')</b><br>' + awards.map(esc).join('<br>'));
+    Lampa.Modal.open({
+      title: esc(person.name),
+      size: 'large',
+      html: $('<div class="about"></div>').html(parts.join('<br><br>').replace(/\n/g, '<br>')),
+      onBack: function () {
+        Lampa.Modal.close();
+        Lampa.Controller.toggle('content');
+      }
+    });
+  }
+
   function header(person) {
-    var facts = [jobText(person), lifeText(person), person.place_of_birth].filter(function (x) { return !!x; });
+    var facts = [jobText(person), lifeText(person), person.place_of_birth, (person.countries || []).join(', '), person.height ? person.height + ' см' : ''].filter(function (x) { return !!x; });
     var html = $('<div class="kmm-person">' +
       '<div class="kmm-person__photo"><img></div>' +
       '<div class="kmm-person__body">' +
@@ -222,20 +244,12 @@ namespace KMM.Harvester.Core
     img.src = person.profile_path ? Lampa.TMDB.image('t/p/w500' + person.profile_path) : './img/actor.svg';
 
     var buttons = html.find('.kmm-person__buttons');
-    if (person.biography) {
-      html.find('.kmm-person__bio').text(person.biography);
-      buttons.append(button(person.biography_lang === 'en' ? 'Біографія (англійською)' : 'Біографія', '', function () {
-        Lampa.Modal.open({
-          title: esc(person.name),
-          size: 'large',
-          html: $('<div class="about"></div>').html(esc(person.biography).replace(/\n/g, '<br>')),
-          onBack: function () {
-            Lampa.Modal.close();
-            Lampa.Controller.toggle('content');
-          }
-        });
-      }));
-    } else html.find('.kmm-person__bio').text('Біографії поки немає.');
+    var bio = person.biography || person.biography_en;
+    var awards = person.awards || [];
+    html.find('.kmm-person__bio').text(bio || 'Біографії поки немає.');
+    if (bio || awards.length) {
+      buttons.append(button(!awards.length ? 'Біографія' : bio ? 'Біографія й нагороди' : 'Нагороди', '', function () { openAbout(person, awards); }));
+    }
     buttons.append(button('Інший актор', ICON, function () { openSearch(); }));
     return html;
   }
@@ -253,6 +267,7 @@ namespace KMM.Harvester.Core
           json.rows.forEach(function (row) {
             lines.push(line(ROWS[row.type] + ' (' + row.results.length + ')', workCards(row.results)));
           });
+          if (json.partners.length) lines.push(line('Часто працює з', personCards(json.partners)));
           self.build(lines);
         }, function () { self.empty(); });
       },

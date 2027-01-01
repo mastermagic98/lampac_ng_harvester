@@ -11,7 +11,9 @@ namespace KMM.Harvester.Core
 {
     /// <summary>
     /// Дані для модуля «Особи» (Core/PersonsPlugin.cs): популярні актори, пошук за ім'ям, сторінка особи.
-    /// Фільмографія має TMDB id, тож картки відкриваються в Lampa, а UaFlag показує, що з неї є українською.
+    /// Люди, біографія, нагороди й колеги беруться з getshows.io (GetShows), фільмографія — з TMDB:
+    /// id людей однакові, а картки з TMDB id відкриваються в Lampa і перевіряються через UaFlag.
+    /// Якщо getshows.io недоступний або людини там немає, усе береться з TMDB.
     /// </summary>
     public static class Persons
     {
@@ -34,23 +36,64 @@ namespace KMM.Harvester.Core
             if (!res.IsSuccessStatusCode) return null;
             var json = JObject.Parse(await res.Content.ReadAsStringAsync());
 
-            if (_cache.Count >= CacheLimit)
-                foreach (var old in _cache.OrderBy(x => x.Value.until).Take(CacheLimit / 4).Select(x => x.Key).ToList()) _cache.TryRemove(old, out _);
-            _cache[key] = (DateTime.UtcNow + life, json);
+            Remember(key, json, life);
             return json;
         }
 
-        /// <summary>null — TMDB не відповів.</summary>
-        public static async Task<JObject> Popular(int page) =>
-            People(await Get("person/popular", $"language=uk-UA&page={page}", TimeSpan.FromHours(12)), onlyKnown: true);
+        static void Remember(string key, JObject json, TimeSpan life)
+        {
+            if (_cache.Count >= CacheLimit)
+                foreach (var old in _cache.OrderBy(x => x.Value.until).Take(CacheLimit / 4).Select(x => x.Key).ToList()) _cache.TryRemove(old, out _);
+            _cache[key] = (DateTime.UtcNow + life, json);
+        }
 
-        public static async Task<JObject> Search(string name, int page) =>
-            People(await Get("search/person", $"language=uk-UA&include_adult=false&page={page}&query={Uri.EscapeDataString(name)}", TimeSpan.FromHours(6)), onlyKnown: false);
+        /// <summary>null — сторінки немає або getshows.io недоступний; відповідь кешується лише після вдалого запиту.</summary>
+        static async Task<JObject> GetShowsPage(string path, TimeSpan life, Func<string, JObject> parse)
+        {
+            string key = "gs:" + path;
+            if (_cache.TryGetValue(key, out var hit) && hit.until > DateTime.UtcNow) return hit.json;
+
+            string html = await GetShows.Page(path);
+            if (html == null) return null;
+            var json = html == "" ? null : parse(html);
+            Remember(key, json, life);
+            return json;
+        }
+
+        static Task<JObject> GetShowsList(string path, TimeSpan life) =>
+            GetShowsPage(path, life, html => new JObject { ["results"] = new JArray(GetShows.People(html)) });
+
+        /// <summary>Популярні зараз; ua — лише українські. null — дані не отримано.</summary>
+        public static async Task<JObject> Popular(int page, bool ua)
+        {
+            var list = await GetShowsList($"/persons?{(ua ? "ua=1&" : "")}page={page}", TimeSpan.FromHours(12));
+            if (list?["results"].HasValues == true) return list;
+            if (ua) return new JObject { ["results"] = new JArray() }; // у TMDB такого списку немає
+            return People(await Get("person/popular", $"language=uk-UA&page={page}", TimeSpan.FromHours(12)), onlyKnown: true);
+        }
+
+        /// <summary>Спершу знайдені в каталозі getshows.io, далі решта з TMDB: там людей значно більше.</summary>
+        public static async Task<JObject> Search(string name)
+        {
+            string q = Uri.EscapeDataString(name);
+            var site = GetShowsList("/persons?q=" + q, TimeSpan.FromHours(6));
+            var tmdb = People(await Get("search/person", $"language=uk-UA&include_adult=false&query={q}", TimeSpan.FromHours(6)), onlyKnown: false);
+            var first = await site;
+            if (first == null && tmdb == null) return null;
+
+            return new JObject
+            {
+                ["results"] = new JArray(Items(first?["results"]).Concat(Items(tmdb?["results"]))
+                    .GroupBy(x => (long)x["id"]).Select(g => g.First().DeepClone()))
+            };
+        }
 
         public static async Task<JObject> Info(long id)
         {
+            var site = GetShowsPage($"/persons/{id}", TimeSpan.FromHours(24), GetShows.Person);
             var src = await Get($"person/{id}", "language=uk-UA&append_to_response=combined_credits,translations", TimeSpan.FromHours(24));
-            return src == null ? null : Page(src, UaFlag.Check);
+            var extra = await site;
+            return src == null ? null : Page(src, extra, UaFlag.Check);
         }
         #endregion
 
@@ -65,23 +108,23 @@ namespace KMM.Harvester.Core
                 if (onlyKnown && (string.IsNullOrEmpty((string)p["profile_path"]) || !p["known_for"].HasValues)) continue;
                 list.Add(Pick(p, "id", "name", "original_name", "profile_path", "gender", "known_for_department"));
             }
-            return new JObject { ["results"] = list, ["page"] = src["page"], ["total_pages"] = src["total_pages"] };
+            return new JObject { ["results"] = list };
         }
 
-        /// <summary>Сторінка особи з відповіді TMDB. uaFlag(id, isTv) повертає значення UaFlag.</summary>
-        public static JObject Page(JObject src, Func<long, bool, int> uaFlag)
+        /// <summary>Сторінка особи: src — відповідь TMDB, extra — GetShows.Person або null, uaFlag(id, isTv) — значення UaFlag.</summary>
+        public static JObject Page(JObject src, JObject extra, Func<long, bool, int> uaFlag)
         {
             var person = Pick(src, "id", "name", "profile_path", "birthday", "deathday", "place_of_birth", "known_for_department", "gender");
+            // Української біографії часто немає: тоді короткий опис з getshows.io і повна англійська окремо.
             string bio = ((string)src["biography"])?.Trim();
-            string lang = "uk";
             if (string.IsNullOrEmpty(bio))
             {
-                // Української біографії в TMDB часто немає: краще англійська з позначкою, ніж порожньо.
-                lang = "en";
-                bio = ((string)Items(src["translations"]?["translations"]).FirstOrDefault(t => (string)t["iso_639_1"] == "en")?["data"]?["biography"])?.Trim();
+                bio = ((string)extra?["description"])?.Trim();
+                person["biography_en"] = ((string)Items(src["translations"]?["translations"]).FirstOrDefault(t => (string)t["iso_639_1"] == "en")?["data"]?["biography"])?.Trim() ?? "";
             }
             person["biography"] = bio ?? "";
-            person["biography_lang"] = string.IsNullOrEmpty(bio) ? "" : lang;
+            if (extra != null)
+                foreach (string n in new[] { "height", "countries", "awards" }) person[n] = extra[n]?.DeepClone();
 
             var cast = Works(src["combined_credits"]?["cast"]);
             var crew = Works(src["combined_credits"]?["crew"]);
@@ -104,7 +147,7 @@ namespace KMM.Harvester.Core
             if (actor) Add("crew", crew);
             Add("show", cast.Where(IsShow));
 
-            return new JObject { ["person"] = person, ["rows"] = rows };
+            return new JObject { ["person"] = person, ["rows"] = rows, ["partners"] = extra?["partners"]?.DeepClone() ?? new JArray() };
         }
 
         static List<JObject> Works(JToken list) => Items(list)
