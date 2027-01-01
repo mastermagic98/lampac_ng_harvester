@@ -40,6 +40,18 @@ namespace KMM.Harvester.Core
         public int NextSeasonNumber { get; set; }
         public DateTime? NextSeasonDate { get; set; }
 
+        // Календар серій (TvCalendar). TvMazeId: 0 — ще не шукали, -1 — на TVmaze немає, дати з TMDb.
+        // У відповідь api/db не потрапляє: вкладка «Календар» має свій запит.
+        [System.Text.Json.Serialization.JsonIgnore]
+        public int TvMazeId { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public List<CalendarEpisode> Calendar { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public DateTime? CalendarCheckedAt { get; set; }
+        /// <summary>Остання спроба дошукати дубляж (UTC).</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public DateTime? DubCheckedAt { get; set; }
+
         public ConcurrentDictionary<string, string> Balancers { get; set; } = new ConcurrentDictionary<string, string>();
         public ConcurrentDictionary<string, string> IframeUrls { get; set; } = new ConcurrentDictionary<string, string>();
 

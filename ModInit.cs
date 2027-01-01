@@ -100,6 +100,9 @@ namespace KMM.Harvester
             // Щоденне оновлення з kinobazaua.com (перший запуск — повний імпорт).
             if (!HarvesterScheduler.ExtraDailyJobs.Contains(KinobazaSync.DailyJob))
                 HarvesterScheduler.ExtraDailyJobs.Add(KinobazaSync.DailyJob);
+            // Щоденне оновлення дат серій з TVmaze.
+            if (!HarvesterScheduler.ExtraDailyJobs.Contains(CalendarSync.DailyJob))
+                HarvesterScheduler.ExtraDailyJobs.Add(CalendarSync.DailyJob);
 
             HarvesterScheduler.StartBackgroundWorker();
         }
