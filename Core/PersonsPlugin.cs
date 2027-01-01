@@ -93,47 +93,54 @@ namespace KMM.Harvester.Core
     Lampa.Activity.push({ url: '', title: person.name, component: 'kmm_person', id: person.id, page: 1 });
   }
 
-  function runSearch(text) {
-    text = String(text || '').trim();
-    if (!text) return;
-    var next = { url: '', title: 'Особи: ' + text, component: 'kmm_persons_search', query: text, page: 1 };
-    // Новий пошук зі сторінки результатів замінює її, щоб «назад» вело до списку людей.
-    if (Lampa.Activity.active().component === 'kmm_persons_search') Lampa.Activity.replace(next, true);
-    else Lampa.Activity.push(next);
+  // Пошук людей у стандартному вікні пошуку Lampa: та сама клавіатура (Lampa чи системна, за налаштуванням),
+  // голосове введення, історія запитів і результати під час набору.
+  function searchSource() {
+    var net = new Lampa.Reguest();
+
+    // Lampa зберігає результати в кеші без функцій, тому params додаються окремо, зокрема після відновлення.
+    function decorate(rows) {
+      rows.forEach(function (row) {
+        row.results = row.people ? personCards(row.people, true) : workCards(row.results, true);
+      });
+      return rows;
+    }
+
+    return {
+      title: 'Особи',
+      params: { start_typing: 'search_start_typing', nofound: 'search_nofound' },
+      search: function (params, done) {
+        net.clear();
+        load(net, 'search?query=' + params.query, function (json) {
+          var found = json.results;
+          if (!found.length) return done([]);
+          var rows = [{ title: 'Особи', people: found, results: [] }];
+          // Під людьми — фільми й серіали першого знайденого.
+          load(net, 'info?id=' + found[0].id, function (info) {
+            info.rows.forEach(function (row) {
+              rows.push({ title: rowTitle(row, found[0].name + ': '), results: row.results });
+            });
+            done(decorate(rows));
+          }, function () { done(decorate(rows)); });
+        }, function () { done([]); });
+      },
+      onRecall: decorate,
+      onSelect: function (params, close) {
+        close();
+        if (params.element.kmm_person) openPerson(params.element.kmm_person);
+        else Lampa.Router.call('full', params.element);
+      },
+      onCancel: function () { net.clear(); }
+    };
   }
 
-  function openSearch(value) {
-    Lampa.Input.edit({ title: 'Ім\'я актора або режисера', value: value || '', free: true, nosave: true }, function (text) {
-      Lampa.Controller.toggle('content');
-      runSearch(text);
-    });
+  function openSearch() {
+    Lampa.Search.open({ sources: [searchSource()] });
   }
 
-  // Поле вводу на сторінці. На телевізорі відкриває клавіатуру Lampa, на комп'ютері й телефоні текст вводиться просто в поле.
-  function searchField(value) {
-    var html = $('<div class="kmm-persons__field selector">' + ICON + '<input type="text" autocomplete="off" placeholder="Знайти актора чи режисера"></div>');
-    var input = html.find('input');
-    var direct = !Lampa.Platform.tv();
-    input.val(value || '');
-    if (!direct) input.attr('readonly', 'readonly').attr('tabindex', '-1');
-
-    html.on('hover:enter', function () {
-      if (direct) input.focus();
-      else openSearch(input.val());
-    });
-    input.on('focus', function () { if (direct) Lampa.Keypad.disable(); });
-    input.on('blur', function () { if (direct) Lampa.Keypad.enable(); });
-    input.on('keydown', function (e) {
-      if (e.keyCode === 13) {
-        e.preventDefault();
-        // Keypad вмикається після відпускання клавіші, інакше той самий Enter знову відкрив би поле.
-        input.one('keyup', function () {
-          input.blur();
-          runSearch(input.val());
-        });
-      }
-      else if (e.keyCode === 27 || e.keyCode === 40) input.one('keyup', function () { input.blur(); });
-    });
+  function searchField() {
+    var html = $('<div class="kmm-persons__field selector">' + ICON + '<span>Знайти актора чи режисера</span></div>');
+    html.on('hover:enter', openSearch);
     return html;
   }
 
@@ -148,13 +155,15 @@ namespace KMM.Harvester.Core
     else el.remove();
   }
 
-  function personCards(list) {
+  // В вікні пошуку (search) вибір картки обробляє саме вікно.
+  function personCards(list, search) {
     return list.map(function (source) {
       // Без id і name: сторонні плагіни бачать картку з name, вважають її серіалом із тим самим id
       // і малюють на фото актора номер сезону й серії.
       var person = {
         title: source.name,
         media_type: 'person',
+        kmm_person: source,
         profile_path: source.profile_path,
         img: source.profile_path ? '' : './img/actor.svg'
       };
@@ -166,11 +175,12 @@ namespace KMM.Harvester.Core
           onFocus: function () { background(source); }
         }
       };
+      if (search) delete person.params.emit.onEnter;
       return person;
     });
   }
 
-  function workCards(list) {
+  function workCards(list, search) {
     return list.map(function (work) {
       work.params = {
         emit: {
@@ -179,6 +189,7 @@ namespace KMM.Harvester.Core
           onFocus: function () { background(work); }
         }
       };
+      if (search) delete work.params.emit.onEnter;
       return work;
     });
   }
@@ -236,9 +247,9 @@ namespace KMM.Harvester.Core
     return html;
   }
 
-  function topBlock(total, value) {
+  function topBlock(total) {
     var html = $('<div class="kmm-persons__top"><div class="kmm-persons__title">Зірки кіно й серіалів' + (total ? '<span>' + esc(total) + '</span>' : '') + '</div></div>');
-    html.append(searchField(value));
+    html.append(searchField());
     return html;
   }
 
@@ -295,35 +306,8 @@ namespace KMM.Harvester.Core
     });
   }
 
-  function workLines(json, prefix) {
-    return json.rows.map(function (row) {
-      return line(prefix + ROWS[row.type] + ' (' + row.results.length + ')', workCards(row.results));
-    });
-  }
-
-  // Результати пошуку: люди, а під ними фільми й серіали першого знайденого.
-  function Search(object) {
-    var net = new Lampa.Reguest();
-    var comp = Lampa.Maker.make('Main', object);
-    comp.use({
-      onCreate: function () {
-        var self = this;
-        load(net, 'search?query=' + encodeURIComponent(object.query), function (json) {
-          var lines = [block(topBlock('', object.query))];
-          var found = json.results;
-          if (!found.length) {
-            lines.push(block($('<div class="kmm-persons__empty">За запитом «' + esc(object.query) + '» нікого не знайдено. Спробуйте прізвище або ім\'я латиницею.</div>')));
-            return self.build(lines);
-          }
-          lines.push(line('Знайдено людей: ' + found.length, personCards(found)));
-          load(net, 'info?id=' + found[0].id, function (info) {
-            self.build(lines.concat(workLines(info, found[0].name + ': ')));
-          }, function () { self.build(lines); });
-        }, function () { self.empty(); });
-      },
-      onDestroy: function () { net.clear(); }
-    });
-    return comp;
+  function rowTitle(row, prefix) {
+    return prefix + ROWS[row.type] + ' (' + row.results.length + ')';
   }
 
   function openAbout(person, awards) {
@@ -364,7 +348,7 @@ namespace KMM.Harvester.Core
     if (bio || awards.length) {
       buttons.append(button(!awards.length ? 'Біографія' : bio ? 'Біографія й нагороди' : 'Нагороди', '', function () { openAbout(person, awards); }));
     }
-    buttons.append(button('Інший актор', ICON, function () { openSearch(); }));
+    buttons.append(button('Інший актор', ICON, openSearch));
     return html;
   }
 
@@ -449,7 +433,7 @@ namespace KMM.Harvester.Core
           remember(json.person);
           var lines = [block(header(json.person))];
           if (json.person.prizes) lines.push(block(prizesBlock(json.person.prizes)));
-          lines = lines.concat(workLines(json, ''));
+          json.rows.forEach(function (row) { lines.push(line(rowTitle(row, ''), workCards(row.results))); });
           if (json.partners.length) lines.push(line('Часто працює з', personCards(json.partners)));
           self.build(lines);
         }, function () { self.empty(); });
@@ -465,10 +449,7 @@ namespace KMM.Harvester.Core
       '.kmm-persons__field{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-box-align:center;-webkit-align-items:center;align-items:center;width:100%;max-width:38em;padding:.8em 1.2em;border-radius:2em;background:rgba(255,255,255,.1);border:.15em solid rgba(255,255,255,.15);box-sizing:border-box}' +
       '.kmm-persons__field.focus,.kmm-persons__field.hover{border-color:#fff;background:rgba(255,255,255,.18)}' +
       '.kmm-persons__field svg{width:1.4em;height:1.4em;-webkit-flex-shrink:0;flex-shrink:0;margin-right:.8em;opacity:.7}' +
-      '.kmm-persons__field input{-webkit-box-flex:1;-webkit-flex:1;flex:1;min-width:0;background:none;border:0;outline:0;padding:0;color:#fff;font-family:inherit;font-size:1.3em;line-height:1.4}' +
-      '.kmm-persons__field input::-webkit-input-placeholder{color:rgba(255,255,255,.6)}' +
-      '.kmm-persons__field input::placeholder{color:rgba(255,255,255,.6)}' +
-      '.kmm-persons__field input[readonly]{pointer-events:none}' +
+      '.kmm-persons__field span{font-size:1.3em;line-height:1.4;opacity:.6}' +
       '.kmm-persons__subtitle{font-size:1.6em;margin-bottom:.7em}' +
       '.kmm-persons__subtitle span{font-size:.75em;opacity:.65;margin-left:1em}' +
       '.kmm-prize__row{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap}' +
@@ -485,7 +466,6 @@ namespace KMM.Harvester.Core
       '.kmm-persons__filter{font-size:1.2em;padding:.5em 1.1em;margin:0 .6em .5em 0;border-radius:2em;background:rgba(255,255,255,.1)}' +
       '.kmm-persons__filter--active{background:rgba(255,255,255,.3)}.kmm-persons__filter.focus{background:#fff;color:#000}' +
       '.kmm-persons__note{white-space:normal;overflow:hidden;max-height:2.6em;line-height:1.3}' +
-      '.kmm-persons__empty{font-size:1.3em;line-height:1.5;padding:.5em 0}' +
       '.kmm-persons__button{-webkit-align-items:center;align-items:center}.kmm-persons__button svg{width:1.5em;height:1.5em}.kmm-persons__button span{display:inline!important}' +
       '.kmm-person{display:-webkit-box;display:-webkit-flex;display:flex;width:100%;padding-bottom:1em}' +
       '.kmm-person__photo{width:15em;height:22em;-webkit-flex-shrink:0;flex-shrink:0;margin-right:2em;border-radius:1em;overflow:hidden;background:rgba(255,255,255,.08)}' +
@@ -519,7 +499,6 @@ namespace KMM.Harvester.Core
     // Пункт меню лишається стандартним (місце, іконка, редактор меню), міняється лише його екран.
     Lampa.Component.add('myperson', Home);
     Lampa.Component.add('kmm_persons_list', List);
-    Lampa.Component.add('kmm_persons_search', Search);
     Lampa.Component.add('kmm_person', Person);
     // Актори зі сторінки фільму й загального пошуку теж відкривають нову сторінку.
     // В інших джерелах каталогу id не з TMDB, для них лишається стандартна.
